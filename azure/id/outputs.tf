@@ -1,12 +1,14 @@
-output "user_assigned_identity_info" {
-  description = "Map of User Assigned Managed Identity names to their IDs."
-
-  value = {
-    for key, resource in azurerm_user_assigned_identity.default : key => {
-      id           = resource.id
-      client_id    = resource.client_id
-      principal_id = resource.principal_id
-    }
-  }
+output "ids" {
+  description = "Identity resource IDs by key."
+  value       = { for k, v in azurerm_user_assigned_identity.default : k => v.id }
 }
 
+output "principal_ids" {
+  description = "Identity principal (object) IDs by key."
+  value       = { for k, v in azurerm_user_assigned_identity.default : k => v.principal_id }
+}
+
+output "client_ids" {
+  description = "Identity client IDs by key (for AZURE_CLIENT_ID and azure/login)."
+  value       = { for k, v in azurerm_user_assigned_identity.default : k => v.client_id }
+}
