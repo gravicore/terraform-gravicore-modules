@@ -1,88 +1,93 @@
-# ----------------------------------------------------------------------------------------------------------------------
-# CAF resource
-# ----------------------------------------------------------------------------------------------------------------------
+locals {
+  module_name = "cae"
+  cae_name    = coalesce(var.name, join(var.delimiter, compact([local.name_prefix, var.prefix, "cae"])))
 
-
-module "azure_region" {
-  source       = "git::https://github.com/gravicore/terraform-gravicore-modules.git//azure/regions?ref=0.46.0"
-  azure_region = var.az_region
+  # The Consumption profile is always present; its name must be exactly "Consumption".
+  workload_profiles = concat(
+    [{ name = "Consumption", workload_profile_type = "Consumption", minimum_count = null, maximum_count = null }],
+    [for p in var.dedicated_workload_profiles : p],
+  )
 }
-
-
-# ----------------------------------------------------------------------------------------------------------------------
-# Container Environment
-# ----------------------------------------------------------------------------------------------------------------------
 
 resource "azurerm_container_app_environment" "default" {
-  count                          = var.create ? 1 : 0
-  location                       = var.az_region
-  name                           = local.module_prefix
-  log_analytics_workspace_id     = var.log_analytics_workspace_id
-  resource_group_name            = var.resource_group_name
-  infrastructure_subnet_id       = var.infrastructure_subnet_id
-  internal_load_balancer_enabled = var.internal_load_balancer_enabled
-  tags                           = local.tags
-}
+  count = var.create ? 1 : 0
 
-# # ----------------------------------------------------------------------------------------------------------------------
-# # Container Environment Dapr Component
-# # ----------------------------------------------------------------------------------------------------------------------
+  name                               = local.cae_name
+  location                           = local.location
+  resource_group_name                = var.resource_group_name
+  infrastructure_subnet_id           = var.infrastructure_subnet_id
+  infrastructure_resource_group_name = var.infrastructure_resource_group_name
+  internal_load_balancer_enabled     = var.internal_load_balancer_enabled
+  public_network_access              = var.internal_load_balancer_enabled ? "Disabled" : "Enabled"
+  zone_redundancy_enabled            = var.zone_redundancy_enabled
+  mutual_tls_enabled                 = var.mutual_tls_enabled
+  # azure-monitor sends logs through the diagnostic setting below, so Terraform never reads workspace shared keys.
+  logs_destination = var.log_analytics_workspace_id == null ? null : "azure-monitor"
+  tags             = local.tags
 
-resource "azurerm_container_app_environment_dapr_component" "default" {
-  for_each = var.dapr_component
-
-  component_type               = each.value.component_type
-  container_app_environment_id = one(azurerm_container_app_environment.default.*.id)
-  name                         = join(var.delimiter, [local.module_prefix, "dapr"])
-  version                      = each.value.version
-  ignore_errors                = each.value.ignore_errors
-  init_timeout                 = each.value.init_timeout
-  scopes                       = each.value.scopes
-
-  dynamic "metadata" {
-    for_each = each.value.metadata == null ? [] : each.value.metadata
-
+  dynamic "workload_profile" {
+    for_each = local.workload_profiles
     content {
-      name        = metadata.value.name
-      secret_name = metadata.value.secret_name
-      value       = metadata.value.value
+      name                  = workload_profile.value.name
+      workload_profile_type = workload_profile.value.workload_profile_type
+      minimum_count         = workload_profile.value.minimum_count
+      maximum_count         = workload_profile.value.maximum_count
     }
   }
-  dynamic "secret" {
-    for_each = nonsensitive(toset([for pair in lookup(var.dapr_component_secrets, each.key, []) : pair.name]))
 
+  dynamic "identity" {
+    for_each = length(var.identity_ids) > 0 ? [1] : []
     content {
-      name  = secret.key
-      value = local.dapr_component_secrets[each.key][secret.key]
+      type         = "UserAssigned"
+      identity_ids = var.identity_ids
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = length(local.cae_name) <= 60
+      error_message = "Environment name '${local.cae_name}' must be at most 60 characters."
+    }
+    precondition {
+      condition     = alltrue([for p in var.dedicated_workload_profiles : p.name != "Consumption"])
+      error_message = "The Consumption profile is added automatically; don't list it in dedicated_workload_profiles."
     }
   }
 }
 
-# # ----------------------------------------------------------------------------------------------------------------------
-# # Container Environment Storage
-# # ----------------------------------------------------------------------------------------------------------------------
+module "diagnostic" {
+  source = "../diagnostic"
+  count  = var.create && var.log_analytics_workspace_id != null ? 1 : 0
 
-resource "azurerm_container_app_environment_storage" "storage" {
-  for_each = var.env_storage
-
-  access_key                   = var.environment_storage_access_key[each.key]
-  access_mode                  = each.value.access_mode
-  account_name                 = each.value.account_name
-  container_app_environment_id = one(azurerm_container_app_environment.default.*.id)
-  name                         = join(var.delimiter, [local.module_prefix, "st"])
-  share_name                   = each.value.share_name
+  target_resource_id         = azurerm_container_app_environment.default[0].id
+  log_analytics_workspace_id = var.log_analytics_workspace_id
 }
 
-# # ----------------------------------------------------------------------------------------------------------------------
-# # Container Environment DNS record for internal load balancer
-# # ----------------------------------------------------------------------------------------------------------------------
+# Internal environments get no public DNS: create a private zone for the default domain with wildcard and apex records.
+module "private_dns" {
+  source = "../pdns"
+  count  = var.create && var.internal_load_balancer_enabled && var.private_dns_zone != null ? 1 : 0
 
-resource "azurerm_private_dns_a_record" "default" {
-  count               = var.create && var.internal_load_balancer_enabled && var.dns_a_record != null ? 1 : 0
-  name                = var.dns_a_record.name
-  zone_name           = var.dns_a_record.zone_name
-  resource_group_name = var.dns_a_record.resource_group_name
-  ttl                 = var.dns_a_record.ttl
-  records             = [azurerm_container_app_environment.default[0].static_ip_address]
+  az_region           = var.az_region
+  namespace           = var.namespace
+  environment         = var.environment
+  stage               = var.stage
+  application         = var.application
+  repository          = var.repository
+  tags                = var.tags
+  environment_prefix  = var.environment_prefix
+  stage_prefix        = var.stage_prefix
+  delimiter           = var.delimiter
+  resource_group_name = coalesce(var.private_dns_zone.resource_group_name, var.resource_group_name)
+
+  zones = {
+    cae = {
+      name                = azurerm_container_app_environment.default[0].default_domain
+      virtual_network_ids = var.private_dns_zone.virtual_network_ids
+      a_records = {
+        wildcard = { name = "*", records = [azurerm_container_app_environment.default[0].static_ip_address] }
+        apex     = { name = "@", records = [azurerm_container_app_environment.default[0].static_ip_address] }
+      }
+    }
+  }
 }
-
