@@ -1,177 +1,104 @@
-# ----------------------------------------------------------------------------------------------------------------------
-# CAF resource
-# ----------------------------------------------------------------------------------------------------------------------
-
-module "azure_region" {
-  source       = "git::https://github.com/gravicore/terraform-gravicore-modules.git//azure/regions?ref=0.46.0"
-  azure_region = var.az_region
+locals {
+  module_name = "psql"
+  psql_name   = coalesce(var.name, join(var.delimiter, compact([local.name_prefix, var.prefix, "psql"])))
+  is_restore  = var.restore != null
 }
 
-# ----------------------------------------------------------------------------------------------------------------------
-# Admin credentials creation if Password Authentication is enabled
-# ----------------------------------------------------------------------------------------------------------------------
-
-
-resource "random_password" "default" {
-  count   = var.create && (var.create_mode == "Default" || var.create_mode == "Update") && var.authentication.password_auth_enabled ? 1 : 0
-  length  = 20
-  special = false
-}
-
-
-resource "azurerm_key_vault_secret" "postgresql_admin_password" {
-  depends_on = [
-    azurerm_postgresql_flexible_server.default[0],
-  ]
-  count        = var.create && (var.create_mode == "Default" || var.create_mode == "Update") && var.authentication.password_auth_enabled ? 1 : 0
-  name         = azurerm_postgresql_flexible_server.default[0].administrator_login
-  value        = azurerm_postgresql_flexible_server.default[0].administrator_password
-  key_vault_id = var.key_vault_id
-}
-
-
-# ----------------------------------------------------------------------------------------------------------------------
-# Postgresql Server resource
-# ----------------------------------------------------------------------------------------------------------------------
+data "azurerm_client_config" "current" {}
 
 resource "azurerm_postgresql_flexible_server" "default" {
   count = var.create ? 1 : 0
 
-  resource_group_name = var.resource_group_name
-  name                = local.module_prefix
-  location            = var.az_region
-  version             = var.postgresql_version
-  sku_name            = join("_", [lookup(local.tier_map, var.tier, "GeneralPurpose"), "Standard", var.size])
-  storage_mb          = var.storage_mb
-  zone                = var.zone
+  name                          = local.psql_name
+  location                      = local.location
+  resource_group_name           = var.resource_group_name
+  version                       = local.is_restore ? null : var.postgres_version
+  sku_name                      = var.sku_name
+  storage_mb                    = var.storage_mb
+  auto_grow_enabled             = var.auto_grow_enabled
+  backup_retention_days         = var.backup_retention_days
+  geo_redundant_backup_enabled  = var.geo_redundant_backup_enabled
+  zone                          = var.zone
+  delegated_subnet_id           = var.delegated_subnet_id
+  private_dns_zone_id           = var.private_dns_zone_id
+  public_network_access_enabled = false
+  tags                          = local.tags
 
-  administrator_login    = var.create && var.create_mode == "Default" && var.authentication.password_auth_enabled ? var.administrator_login : null
-  administrator_password = var.administrator_password != null ? var.administrator_password : (var.create && (var.create_mode == "Default" || var.create_mode == "Update") && var.authentication.password_auth_enabled && var.administrator_password == null ? random_password.default[0].result : null)
+  # Restore: Azure copies the admin login from the source server.
+  create_mode                       = local.is_restore ? "PointInTimeRestore" : "Default"
+  source_server_id                  = local.is_restore ? var.restore.source_server_id : null
+  point_in_time_restore_time_in_utc = local.is_restore ? var.restore.point_in_time_utc : null
 
+  administrator_login               = local.is_restore || !var.password_auth_enabled ? null : var.administrator_login
+  administrator_password_wo         = local.is_restore || !var.password_auth_enabled ? null : var.administrator_password
+  administrator_password_wo_version = local.is_restore || !var.password_auth_enabled ? null : var.administrator_password_version
 
-  dynamic "high_availability" {
-    for_each = var.high_availability != null && var.tier != "Burstable" ? toset([var.high_availability]) : toset([])
-
-    content {
-      mode                      = high_availability.value.mode
-      standby_availability_zone = high_availability.value.standby_zone
-    }
+  authentication {
+    password_auth_enabled         = var.password_auth_enabled
+    active_directory_auth_enabled = var.entra_auth_enabled
+    tenant_id                     = var.entra_auth_enabled ? data.azurerm_client_config.current.tenant_id : null
   }
 
   dynamic "maintenance_window" {
-    for_each = var.maintenance_window != null ? toset([var.maintenance_window]) : toset([])
-
+    for_each = var.maintenance_window == null ? [] : [var.maintenance_window]
     content {
-      day_of_week  = lookup(maintenance_window.value, "day_of_week", 0)
-      start_hour   = lookup(maintenance_window.value, "start_hour", 0)
-      start_minute = lookup(maintenance_window.value, "start_minute", 0)
+      day_of_week  = maintenance_window.value.day_of_week
+      start_hour   = maintenance_window.value.start_hour
+      start_minute = maintenance_window.value.start_minute
     }
   }
-
-  dynamic "authentication" {
-    for_each = var.authentication != null ? [var.authentication] : []
-
-    content {
-      active_directory_auth_enabled = lookup(authentication.value, "active_directory_auth_enabled", false)
-      password_auth_enabled         = lookup(authentication.value, "password_auth_enabled", true)
-      tenant_id                     = lookup(authentication.value, "tenant_id", null)
-    }
-  }
-
-  dynamic "customer_managed_key" {
-    for_each = var.customer_managed_key != null ? [var.customer_managed_key] : []
-
-    content {
-      key_vault_key_id                     = lookup(customer_managed_key.value, "key_vault_key_id", null)
-      primary_user_assigned_identity_id    = lookup(customer_managed_key.value, "primary_user_assigned_identity_id", null)
-      geo_backup_key_vault_key_id          = lookup(customer_managed_key.value, "geo_backup_key_vault_key_id", null)
-      geo_backup_user_assigned_identity_id = lookup(customer_managed_key.value, "geogeo_backup_user_assigned_identity_id", null)
-    }
-  }
-
-  dynamic "identity" {
-    for_each = var.identity != null ? [var.identity] : []
-
-    content {
-      type         = lookup(identity.value, "type", null)
-      identity_ids = lookup(identity.value, "identity_ids", null)
-    }
-
-  }
-
-  backup_retention_days        = var.backup_retention_days
-  geo_redundant_backup_enabled = var.geo_redundant_backup_enabled
-  create_mode                  = var.create_mode
-  delegated_subnet_id          = var.delegated_subnet_id
-  private_dns_zone_id          = var.private_dns_zone_id
-  auto_grow_enabled            = var.auto_grow_enabled
-
-  tags = local.tags
 
   lifecycle {
+    # Azure picks a zone when none is given and may move it on failover.
+    ignore_changes = [zone]
+
     precondition {
-      condition     = var.private_dns_zone_id != null && var.delegated_subnet_id != null && var.allowed_ip_addresses == null || var.private_dns_zone_id == null && var.delegated_subnet_id == null && var.allowed_ip_addresses != null
-      error_message = "You must provide either a private_dns_zone_id and delegated_subnet_id or allowed_ip_addresses"
+      condition     = can(regex("\\.postgres\\.database\\.azure\\.com$", var.private_dns_zone_id))
+      error_message = "private_dns_zone_id must be a zone whose name ends in .postgres.database.azure.com (VNet-integrated servers can't use privatelink.* zones)."
     }
-    ignore_changes = [
-      zone,
-      high_availability.0.standby_availability_zone
-    ]
-    prevent_destroy = true
+    precondition {
+      condition     = local.is_restore || !var.password_auth_enabled || var.administrator_password != null
+      error_message = "administrator_password is required when password auth is on (except for a restore)."
+    }
+    precondition {
+      condition     = var.password_auth_enabled || var.entra_auth_enabled
+      error_message = "Enable password auth, Entra auth, or both."
+    }
   }
 }
 
-
-resource "azurerm_postgresql_flexible_server_configuration" "default" {
-  count     = var.flexible_server_configuration != null ? length(var.flexible_server_configuration) : 0
-  name      = var.flexible_server_configuration[count.index].name
-  server_id = one(azurerm_postgresql_flexible_server.default[*].id)
-  value     = var.flexible_server_configuration[count.index].value
-}
-
-resource "azurerm_postgresql_flexible_server_firewall_rule" "default" {
-  count            = local.should_create_firewall_rule ? length(var.allowed_ip_addresses) : 0
-  name             = var.allowed_ip_addresses[count.index]["rule_name"]
-  server_id        = one(azurerm_postgresql_flexible_server.default[*].id)
-  start_ip_address = cidrhost(var.allowed_ip_addresses[count.index]["ip_prefix"], 0)
-  end_ip_address   = cidrhost(var.allowed_ip_addresses[count.index]["ip_prefix"], -1)
-}
-
-resource "azurerm_postgresql_flexible_server_active_directory_administrator" "example" {
-  count = var.authentication.active_directory_auth_enabled ? length(var.active_directory_administrators) : 0
+resource "azurerm_postgresql_flexible_server_active_directory_administrator" "default" {
+  for_each = var.create && var.entra_auth_enabled ? var.entra_administrators : {}
 
   server_name         = azurerm_postgresql_flexible_server.default[0].name
-  resource_group_name = azurerm_postgresql_flexible_server.default[0].resource_group_name
-  tenant_id           = var.active_directory_administrators[count.index].tenant_id
-  object_id           = var.active_directory_administrators[count.index].object_id
-  principal_name      = var.active_directory_administrators[count.index].principal_name
-  principal_type      = var.active_directory_administrators[count.index].principal_type
+  resource_group_name = var.resource_group_name
+  tenant_id           = data.azurerm_client_config.current.tenant_id
+  object_id           = each.value.object_id
+  principal_name      = each.value.principal_name
+  principal_type      = each.value.principal_type
+}
+
+resource "azurerm_postgresql_flexible_server_database" "default" {
+  for_each = var.create ? var.databases : {}
+
+  name      = coalesce(each.value.name, each.key)
+  server_id = azurerm_postgresql_flexible_server.default[0].id
+  charset   = each.value.charset
+  collation = each.value.collation
+}
+
+resource "azurerm_postgresql_flexible_server_configuration" "default" {
+  for_each = var.create ? var.server_parameters : {}
+
+  name      = each.key
+  server_id = azurerm_postgresql_flexible_server.default[0].id
+  value     = each.value
 }
 
 module "diagnostic" {
-  count                 = var.create && var.logs_destinations_ids != [] ? 1 : 0
-  source                = "git::https://github.com/gravicore/terraform-gravicore-modules.git//azure/diagnostic?ref=0.46.0"
-  namespace             = var.namespace
-  environment           = var.environment
-  stage                 = var.stage
-  application           = var.application
-  az_region             = var.az_region
-  target_resource_id    = concat(azurerm_postgresql_flexible_server.default.*.id, [""])[0]
-  logs_destinations_ids = var.logs_destinations_ids
-}
+  source = "../diagnostic"
+  count  = var.create && var.log_analytics_workspace_id != null ? 1 : 0
 
-module "alerts" {
-  count               = var.create && (var.metric_alerts != null || var.activity_log_alerts != null) && var.action_group != null ? 1 : 0
-  az_region           = var.az_region
-  resource_group_name = var.resource_group_name
-  source              = "git::https://github.com/gravicore/terraform-gravicore-modules.git//azure/monitor?ref=0.50.3"
-  namespace           = var.namespace
-  environment         = var.environment
-  stage               = var.stage
-  application         = var.application
-  metric_alerts       = var.metric_alerts
-  activity_log_alerts = var.activity_log_alerts
-  action_group        = var.action_group
-  target_resource_ids = [one(azurerm_postgresql_flexible_server.default[*].id)]
+  target_resource_id         = azurerm_postgresql_flexible_server.default[0].id
+  log_analytics_workspace_id = var.log_analytics_workspace_id
 }
-
