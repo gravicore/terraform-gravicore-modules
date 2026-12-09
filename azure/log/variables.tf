@@ -1,187 +1,62 @@
-# ----------------------------------------------------------------------------------------------------------------------
-# Module Standard Variables
-# ----------------------------------------------------------------------------------------------------------------------
+variable "resource_group_name" {
+  type        = string
+  description = "Resource group for the workspace."
+}
 
 variable "name" {
   type        = string
-  default     = "log"
-  description = "The name of the module"
+  default     = null
+  description = "Full workspace name. Overrides the generated `<name prefix>-<prefix>-log`."
 }
 
-variable "terraform_module" {
+variable "prefix" {
   type        = string
-  default     = "gravicore/terraform-gravicore-modules/azure/log"
-  description = "The owner and name of the Terraform module"
+  default     = null
+  description = "Optional name part between the name prefix and `log`."
 }
 
-variable "az_region" {
-  type        = string
-  default     = ""
-  description = "The Azure region to deploy module into"
+variable "retention_in_days" {
+  type        = number
+  default     = 90
+  description = "Interactive retention, 30 to 730 days."
+
+  validation {
+    condition     = var.retention_in_days >= 30 && var.retention_in_days <= 730
+    error_message = "Must be between 30 and 730."
+  }
 }
 
-variable "resource_group_name" {
-  type        = string
-  default     = ""
-  description = "The name of the Azure resource group"
+variable "daily_quota_gb" {
+  type        = number
+  default     = -1
+  description = "Daily ingestion cap in GB. -1 means no cap."
 }
 
-variable "create" {
+variable "local_authentication_enabled" {
   type        = bool
-  default     = true
-  description = "Set to false to prevent the module from creating any resources"
+  default     = false
+  description = "Allow shared-key ingestion and queries. Off by default; diagnostic settings and the Azure Monitor agent use Entra ID. Container Apps environments with `logs_destination = \"log-analytics\"` need it on."
 }
 
-# ----------------------------------------------------------------------------------------------------------------------
-# Platform Standard Variables
-# ----------------------------------------------------------------------------------------------------------------------
-
-# Recommended
-
-variable "namespace" {
+variable "internet_ingestion_access_type" {
   type        = string
-  default     = ""
-  description = "Namespace, which could be your organization abbreviation, client name, etc. (e.g. Gravicore 'grv', HashiCorp 'hc')"
+  default     = "Enabled"
+  description = "`Enabled` or `Disabled`. Disable only with an Azure Monitor Private Link Scope in place."
 }
 
-variable "environment" {
+variable "internet_query_access_type" {
   type        = string
-  default     = ""
-  description = "The isolated environment the module is associated with (e.g. Shared Services `shared`, Application `app`)"
+  default     = "Enabled"
+  description = "`Enabled` or `Disabled`. Disable only with an Azure Monitor Private Link Scope in place."
 }
 
-variable "stage" {
-  type        = string
-  default     = ""
-  description = "The development stage (i.e. `dev`, `stg`, `prd`)"
-}
-
-variable "application" {
-  type        = string
-  default     = ""
-  description = "The application name (i.e. `apex`, `portal`)"
-}
-
-variable "repository" {
-  type        = string
-  default     = ""
-  description = "The repository where the code referencing the module is stored"
-}
-
-# Optional
-
-variable "tags" {
-  type        = map(string)
-  default     = {}
-  description = "Additional map of tags (e.g. business_unit, cost_center)"
-}
-
-variable "desc_prefix" {
-  type        = string
-  default     = "Grvcr:"
-  description = "The prefix to add to any descriptions attached to resources"
-}
-
-variable "environment_prefix" {
-  type        = string
-  default     = ""
-  description = "Concatenation of `namespace` and `environment`"
-}
-
-variable "stage_prefix" {
-  type        = string
-  default     = ""
-  description = "Concatenation of `namespace`, `environment` and `stage`"
-}
-
-variable "module_prefix" {
-  type        = string
-  default     = ""
-  description = "Concatenation of `namespace`, `environment`, `stage` and `name`"
-}
-
-variable "delimiter" {
-  type        = string
-  default     = "-"
-  description = "Delimiter to be used between `namespace`, `environment`, `stage`, `name`"
-}
-
-locals {
-  environment_prefix = coalesce(var.environment_prefix, join(var.delimiter, compact([var.namespace, var.environment])))
-  stage_prefix       = coalesce(var.stage_prefix, join(var.delimiter, compact([local.environment_prefix, var.stage])))
-  module_prefix      = coalesce(var.module_prefix, join(var.delimiter, compact([local.stage_prefix, var.application, module.azure_region.location_short, var.name])))
-
-  business_tags = {
-    namespace          = var.namespace
-    environment        = var.environment
-    environment_prefix = local.environment_prefix
-  }
-  technical_tags = {
-    stage      = var.stage
-    module     = var.name
-    repository = var.repository
-    region     = var.az_region
-  }
-  automation_tags = {
-    terraform_module = var.terraform_module
-    stage_prefix     = local.stage_prefix
-    module_prefix    = local.module_prefix
-  }
-  security_tags = {}
-
-  tags = merge(
-    local.business_tags,
-    local.technical_tags,
-    local.automation_tags,
-    local.security_tags,
-    var.tags
-  )
-}
-
-
-# ----------------------------------------------------------------------------------------------------------------------
-# Module variables
-# ----------------------------------------------------------------------------------------------------------------------
-
-variable "log_analytics_workspaces" {
+variable "role_assignments" {
   type = map(object({
-    security_center_workspace          = optional(bool)
-    contributors                       = optional(list(string), [])
-    allow_resource_only_permissions    = optional(bool)
-    local_authentication_disabled      = optional(bool)
-    sku                                = optional(string)
-    retention_in_days                  = optional(number)
-    daily_quota_gb                     = optional(number)
-    cmk_for_query_forced               = optional(bool)
-    internet_ingestion_enabled         = optional(bool)
-    internet_query_enabled             = optional(bool)
-    reservation_capacity_in_gb_per_day = optional(number)
-    solutions = optional(list(object({
-      solution_name = string
-      publisher     = string
-      product       = string
-    })))
-    timeouts = optional(object({
-      create = optional(string)
-      update = optional(string)
-      read   = optional(string)
-      delete = optional(string)
-    }))
+    principal_id         = string
+    role_definition_name = string
+    principal_type       = optional(string)
   }))
-  default = {}
+  default     = {}
+  nullable    = false
+  description = "Role assignments on the workspace keyed by a stable key (for example `ops-readers = { principal_id = ..., role_definition_name = \"Log Analytics Reader\" }`)."
 }
-
-locals {
-  workspace_map = var.log_analytics_workspaces
-
-  role_assignments = [
-    for ws_key, ws in local.workspace_map :
-    [for principal_id in ws.contributors : {
-      key          = ws_key
-      principal_id = principal_id
-    }]
-  ]
-
-  flat_role_assignments = flatten(local.role_assignments)
-}
-
