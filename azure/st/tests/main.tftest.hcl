@@ -8,8 +8,8 @@ variables {
   resource_group_name = "rg-example"
   is_hns_enabled      = true
   containers = {
-    raw          = {}
-    airflow-logs = {}
+    raw       = {}
+    task-logs = {}
   }
   management_policy_rules = {
     raw-30d = { prefix_match = ["raw/"], delete_after_days_since_creation = 30 }
@@ -33,7 +33,7 @@ run "adls_private_defaults" {
     error_message = "Public access and shared keys should be off."
   }
   assert {
-    condition     = azurerm_storage_container.default["airflow-logs"].name == "airflow-logs"
+    condition     = azurerm_storage_container.default["task-logs"].name == "task-logs"
     error_message = "Container name should default to the key."
   }
   assert {

@@ -67,7 +67,7 @@ variable "role_assignments" {
   }))
   default     = {}
   nullable    = false
-  description = "Role assignments on the vault keyed by a stable key (for example `airflow = { principal_id = ..., role_definition_name = \"Key Vault Secrets User\" }`)."
+  description = "Role assignments on the vault keyed by a stable key (for example `app = { principal_id = ..., role_definition_name = \"Key Vault Secrets User\" }`)."
 }
 
 variable "private_endpoint" {

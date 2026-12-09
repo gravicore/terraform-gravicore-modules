@@ -19,7 +19,7 @@ run "resource_and_alias_endpoints" {
       }
       saas = {
         subnet_id            = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/pep"
-        resource_alias       = "sf-pvlinksvc-westus2.e3a1b2c3-0000-0000-0000-000000000000.westus2.azure.privatelinkservice"
+        resource_alias       = "svc-example-westus2.e3a1b2c3-0000-0000-0000-000000000000.westus2.azure.privatelinkservice"
         is_manual_connection = true
       }
     }

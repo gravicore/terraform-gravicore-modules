@@ -5,7 +5,7 @@ variables {
   namespace                    = "ex"
   stage                        = "dev"
   resource_group_name          = "rg-example"
-  name                         = "airflow-api"
+  name                         = "web-api"
   container_app_environment_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.App/managedEnvironments/cae"
   identity_ids                 = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/app"]
   registry = {
@@ -25,7 +25,7 @@ variables {
   }
   containers = [{
     name           = "api-server"
-    image          = "example.azurecr.io/airflow:1"
+    image          = "example.azurecr.io/web:1"
     cpu            = 1
     memory         = "2Gi"
     env            = { LOG_LEVEL = "INFO" }

@@ -23,7 +23,7 @@ variable "endpoints" {
   default     = {}
   nullable    = false
   description = <<EOT
-Private endpoints keyed by a stable key (for example `kv`, `st-blob`, `st-dfs`, `snowflake`).
+Private endpoints keyed by a stable key (for example `kv`, `st-blob`, `st-dfs`, `saas`).
 - Set `resource_id` (Azure resource in this tenant, with `subresource_names` such as `["vault"]` or `["blob"]`) or `resource_alias` (a Private Link service alias from another tenant, which always needs `is_manual_connection = true`).
 - `private_dns_zone_ids`: creates a DNS zone group so Azure manages the A records. Leave empty for alias-based endpoints and create the records with the pdns module.
 EOT

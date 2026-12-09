@@ -42,7 +42,7 @@ run "private_rbac_defaults" {
 run "name_too_long" {
   command = plan
   variables {
-    application = "airflow"
+    application = "platform"
     prefix      = "secrets"
   }
   expect_failures = [azurerm_key_vault.default[0]]
