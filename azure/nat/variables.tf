@@ -39,8 +39,10 @@ variable "zones" {
   description = "Availability zone for the gateway and IP (at most one). Empty means no zone."
 }
 
-variable "log_analytics_workspace_id" {
-  type        = string
+variable "diagnostics" {
+  type = object({
+    log_analytics_workspace_id = string
+  })
   default     = null
-  description = "Workspace for public IP diagnostics. Null skips diagnostics."
+  description = "Workspace for public IP diagnostics. Null skips diagnostics. An object, so the decision is known at plan time even when the workspace is created in the same apply."
 }

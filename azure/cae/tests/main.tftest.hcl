@@ -1,13 +1,13 @@
 mock_provider "azurerm" {}
 
 variables {
-  az_region                  = "westus"
-  namespace                  = "ex"
-  environment                = "data"
-  stage                      = "dev"
-  resource_group_name        = "rg-example"
-  infrastructure_subnet_id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/cae"
-  log_analytics_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/law"
+  az_region                = "westus"
+  namespace                = "ex"
+  environment              = "data"
+  stage                    = "dev"
+  resource_group_name      = "rg-example"
+  infrastructure_subnet_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/cae"
+  diagnostics              = { log_analytics_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/law" }
   private_dns_zone = {
     virtual_network_ids = { spoke = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v" }
   }

@@ -152,10 +152,10 @@ module "private_endpoint" {
 # Account level: metrics only (the account has no log categories).
 module "diagnostic_account" {
   source = "../diagnostic"
-  count  = var.create && var.log_analytics_workspace_id != null ? 1 : 0
+  count  = var.create && var.diagnostics != null ? 1 : 0
 
   target_resource_id         = azurerm_storage_account.default[0].id
-  log_analytics_workspace_id = var.log_analytics_workspace_id
+  log_analytics_workspace_id = var.diagnostics.log_analytics_workspace_id
   log_category_groups        = []
   log_categories             = []
 }
@@ -163,9 +163,9 @@ module "diagnostic_account" {
 # Blob service: read, write and delete logs plus metrics.
 module "diagnostic_blob" {
   source = "../diagnostic"
-  count  = var.create && var.log_analytics_workspace_id != null ? 1 : 0
+  count  = var.create && var.diagnostics != null ? 1 : 0
 
   target_resource_id         = "${azurerm_storage_account.default[0].id}/blobServices/default"
   setting_name               = "${local.st_name}-blob-diag"
-  log_analytics_workspace_id = var.log_analytics_workspace_id
+  log_analytics_workspace_id = var.diagnostics.log_analytics_workspace_id
 }

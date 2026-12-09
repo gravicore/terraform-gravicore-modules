@@ -157,8 +157,10 @@ variable "private_endpoints" {
   description = "Private endpoints keyed by sub-resource (`blob`, `dfs`, `file`, `queue`, `table`, `web`). An ADLS Gen2 account needs both `blob` and `dfs`."
 }
 
-variable "log_analytics_workspace_id" {
-  type        = string
+variable "diagnostics" {
+  type = object({
+    log_analytics_workspace_id = string
+  })
   default     = null
-  description = "Workspace for account metrics and blob logs. Null skips diagnostics."
+  description = "Workspace for account metrics and blob logs. Null skips diagnostics. An object, so the decision is known at plan time even when the workspace is created in the same apply."
 }

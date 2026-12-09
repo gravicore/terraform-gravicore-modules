@@ -94,8 +94,10 @@ variable "peerings" {
   description = "Peerings from this VNet to remote VNets (local side only)."
 }
 
-variable "log_analytics_workspace_id" {
-  type        = string
+variable "diagnostics" {
+  type = object({
+    log_analytics_workspace_id = string
+  })
   default     = null
-  description = "Workspace for VNet diagnostics. Null skips diagnostics."
+  description = "Workspace for VNet diagnostics. Null skips diagnostics. An object, so the decision is known at plan time even when the workspace is created in the same apply."
 }

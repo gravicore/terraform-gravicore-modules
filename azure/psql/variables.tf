@@ -147,8 +147,10 @@ variable "restore" {
   description = "Create this server as a point-in-time restore of another (RFC 3339 time inside the source's backup window). Use a new name, then point clients at it."
 }
 
-variable "log_analytics_workspace_id" {
-  type        = string
+variable "diagnostics" {
+  type = object({
+    log_analytics_workspace_id = string
+  })
   default     = null
-  description = "Workspace for server logs and metrics. Null skips diagnostics."
+  description = "Workspace for server logs and metrics. Null skips diagnostics. An object, so the decision is known at plan time even when the workspace is created in the same apply."
 }

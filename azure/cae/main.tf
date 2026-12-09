@@ -22,7 +22,7 @@ resource "azurerm_container_app_environment" "default" {
   zone_redundancy_enabled            = var.zone_redundancy_enabled
   mutual_tls_enabled                 = var.mutual_tls_enabled
   # azure-monitor sends logs through the diagnostic setting below, so Terraform never reads workspace shared keys.
-  logs_destination = var.log_analytics_workspace_id == null ? null : "azure-monitor"
+  logs_destination = var.diagnostics == null ? null : "azure-monitor"
   tags             = local.tags
 
   dynamic "workload_profile" {
@@ -57,10 +57,10 @@ resource "azurerm_container_app_environment" "default" {
 
 module "diagnostic" {
   source = "../diagnostic"
-  count  = var.create && var.log_analytics_workspace_id != null ? 1 : 0
+  count  = var.create && var.diagnostics != null ? 1 : 0
 
   target_resource_id         = azurerm_container_app_environment.default[0].id
-  log_analytics_workspace_id = var.log_analytics_workspace_id
+  log_analytics_workspace_id = var.diagnostics.log_analytics_workspace_id
 }
 
 # Internal environments get no public DNS: create a private zone for the default domain with wildcard and apex records.

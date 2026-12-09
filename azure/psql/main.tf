@@ -97,8 +97,8 @@ resource "azurerm_postgresql_flexible_server_configuration" "default" {
 
 module "diagnostic" {
   source = "../diagnostic"
-  count  = var.create && var.log_analytics_workspace_id != null ? 1 : 0
+  count  = var.create && var.diagnostics != null ? 1 : 0
 
   target_resource_id         = azurerm_postgresql_flexible_server.default[0].id
-  log_analytics_workspace_id = var.log_analytics_workspace_id
+  log_analytics_workspace_id = var.diagnostics.log_analytics_workspace_id
 }

@@ -20,9 +20,9 @@ variables {
     }
     pep = { address_prefixes = ["10.10.2.64/27"] }
   }
-  nat_gateway_id             = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-example/providers/Microsoft.Network/natGateways/nat-example"
-  nat_gateway_subnet_keys    = ["cae"]
-  log_analytics_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-example/providers/Microsoft.OperationalInsights/workspaces/law-example"
+  nat_gateway_id          = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-example/providers/Microsoft.Network/natGateways/nat-example"
+  nat_gateway_subnet_keys = ["cae"]
+  diagnostics             = { log_analytics_workspace_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-example/providers/Microsoft.OperationalInsights/workspaces/law-example" }
 }
 
 run "subnets_nsg_nat" {

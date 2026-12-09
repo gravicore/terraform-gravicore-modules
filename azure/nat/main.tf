@@ -37,8 +37,8 @@ resource "azurerm_nat_gateway_public_ip_association" "default" {
 
 module "diagnostic" {
   source = "../diagnostic"
-  count  = local.create_pip && var.log_analytics_workspace_id != null ? 1 : 0
+  count  = local.create_pip && var.diagnostics != null ? 1 : 0
 
   target_resource_id         = azurerm_public_ip.default[0].id
-  log_analytics_workspace_id = var.log_analytics_workspace_id
+  log_analytics_workspace_id = var.diagnostics.log_analytics_workspace_id
 }

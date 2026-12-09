@@ -65,8 +65,10 @@ variable "private_endpoint" {
   description = "Private endpoint for the `registry` sub-resource. `private_dns_zone_id` is the `privatelink.azurecr.io` zone."
 }
 
-variable "log_analytics_workspace_id" {
-  type        = string
+variable "diagnostics" {
+  type = object({
+    log_analytics_workspace_id = string
+  })
   default     = null
-  description = "Workspace for registry logs and metrics. Null skips diagnostics."
+  description = "Workspace for registry logs and metrics. Null skips diagnostics. An object, so the decision is known at plan time even when the workspace is created in the same apply."
 }

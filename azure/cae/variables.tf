@@ -63,10 +63,12 @@ variable "identity_ids" {
   description = "User-assigned identities for the environment itself (for example to pull certificates from Key Vault)."
 }
 
-variable "log_analytics_workspace_id" {
-  type        = string
+variable "diagnostics" {
+  type = object({
+    log_analytics_workspace_id = string
+  })
   default     = null
-  description = "Workspace for console and system logs (sent with logs_destination azure-monitor and a diagnostic setting). Null sends logs nowhere."
+  description = "Workspace for console and system logs (sent with logs_destination azure-monitor and a diagnostic setting). Null skips diagnostics. An object, so the decision is known at plan time even when the workspace is created in the same apply."
 }
 
 variable "private_dns_zone" {

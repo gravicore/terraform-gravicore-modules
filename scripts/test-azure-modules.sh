@@ -11,6 +11,7 @@ if [ "$#" -gt 0 ]; then
   modules=("$@")
 else
   mapfile -t modules < <(grep -l 'version = ">= 5\.' "$root"/azure/*/versions.tf | xargs -n1 dirname | xargs -n1 basename | sort)
+  for e in "$root"/azure/examples/*/; do modules+=("examples/$(basename "$e")"); done
 fi
 
 failed=()
