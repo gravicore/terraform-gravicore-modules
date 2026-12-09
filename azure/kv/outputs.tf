@@ -1,16 +1,19 @@
-output "key_vault_id" {
-  value = concat(azurerm_key_vault.default.*.id, [""])[0]
+output "id" {
+  description = "Vault ID."
+  value       = try(azurerm_key_vault.default[0].id, null)
 }
 
-output "key_vault_url" {
-  value = concat(azurerm_key_vault.default.*.vault_uri, [""])[0]
+output "name" {
+  description = "Vault name."
+  value       = try(azurerm_key_vault.default[0].name, null)
 }
 
-output "private_endpoint_id" {
-  value = concat(module.private_endpoint.*.private_endpoint_id, [""])[0]
+output "vault_uri" {
+  description = "Vault URI."
+  value       = try(azurerm_key_vault.default[0].vault_uri, null)
 }
 
-output "private_endpoint_fqdn" {
-  value = concat(module.private_endpoint[*].private_endpoint_fqdn, [""])[0]
+output "private_ip_address" {
+  description = "Private endpoint IP, if created."
+  value       = try(one(values(module.private_endpoint[0].private_ip_addresses)), null)
 }
-
