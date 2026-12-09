@@ -1,10 +1,29 @@
-output "storage_account_ids" {
-  value       = { for k, v in azurerm_storage_account.default : k => v.id }
-  description = "The IDs of the Storage Accounts"
+output "id" {
+  description = "Storage account ID."
+  value       = try(azurerm_storage_account.default[0].id, null)
 }
 
-output "private_endpoint_fqdn" {
-  value       = { for k, v in module.private_endpoint : k => v.private_endpoint_fqdn }
-  description = "The FQDN of the Private Endpoints"
+output "name" {
+  description = "Storage account name."
+  value       = try(azurerm_storage_account.default[0].name, null)
 }
 
+output "primary_blob_endpoint" {
+  description = "Blob endpoint."
+  value       = try(azurerm_storage_account.default[0].primary_blob_endpoint, null)
+}
+
+output "primary_dfs_endpoint" {
+  description = "Data Lake (dfs) endpoint."
+  value       = try(azurerm_storage_account.default[0].primary_dfs_endpoint, null)
+}
+
+output "container_ids" {
+  description = "Container resource IDs by key."
+  value       = { for k, v in azurerm_storage_container.default : k => v.id }
+}
+
+output "container_names" {
+  description = "Container names by key."
+  value       = { for k, v in azurerm_storage_container.default : k => v.name }
+}
