@@ -1,55 +1,50 @@
-# ----------------------------------------------------------------------------------------------------------------------
-# CAF resource
-# ----------------------------------------------------------------------------------------------------------------------
+locals {
+  module_name = "pdns"
 
+  links = merge([
+    for zk, z in var.zones : {
+      for vk, vnet_id in z.virtual_network_ids : "${zk}/${vk}" => {
+        zone_key             = zk
+        vnet_key             = vk
+        virtual_network_id   = vnet_id
+        registration_enabled = z.registration_enabled
+        resolution_policy    = z.resolution_policy
+      }
+    }
+  ]...)
 
-module "azure_region" {
-  source       = "git::https://github.com/gravicore/terraform-gravicore-modules.git//azure/regions?ref=0.46.0"
-  azure_region = var.az_region
+  a_records = merge([
+    for zk, z in var.zones : {
+      for rk, r in z.a_records : "${zk}/${rk}" => merge(r, { zone_key = zk })
+    }
+  ]...)
 }
 
-
-# ----------------------------------------------------------------------------------------------------------------------
-# Private DNS Zone
-# ----------------------------------------------------------------------------------------------------------------------
-
-
 resource "azurerm_private_dns_zone" "default" {
-  for_each            = var.create ? var.private_dns_zones : {}
+  for_each = var.create ? var.zones : {}
+
   name                = each.value.name
   resource_group_name = var.resource_group_name
   tags                = local.tags
-
-  lifecycle {
-    precondition {
-      condition     = each.value.is_not_private_link_service
-      error_message = "Private Link Service does not require the deployment of Private DNS Zones."
-    }
-  }
 }
-
-
-# ----------------------------------------------------------------------------------------------------------------------
-# Private DNS Zone Virtual Network Links
-# ----------------------------------------------------------------------------------------------------------------------
-
 
 resource "azurerm_private_dns_zone_virtual_network_link" "default" {
-  for_each = var.create ? { for item in local.flattened_dns_zones : "${item.key}-${item.vnet_id}" => item } : {}
+  for_each = var.create ? local.links : {}
 
-  depends_on            = [azurerm_private_dns_zone.default]
-  name                  = format("%s-%s-link", azurerm_private_dns_zone.default[each.value.key].name, basename(each.value.vnet_id))
-  resource_group_name   = var.resource_group_name
-  private_dns_zone_name = each.value.name
-  virtual_network_id    = each.value.vnet_id
-  registration_enabled  = each.value.vm_autoregistration_enabled
-  tags                  = local.tags
-
-  lifecycle {
-    precondition {
-      condition     = each.value.is_not_private_link_service
-      error_message = "Private Link Service does not require the deployment of Private DNS Zone VNet Links."
-    }
-  }
+  name                 = join(var.delimiter, compact([local.name_prefix, each.value.vnet_key, "pdnslink"]))
+  private_dns_zone_id  = azurerm_private_dns_zone.default[each.value.zone_key].id
+  virtual_network_id   = each.value.virtual_network_id
+  registration_enabled = each.value.registration_enabled
+  resolution_policy    = each.value.resolution_policy
+  tags                 = local.tags
 }
 
+resource "azurerm_private_dns_a_record" "default" {
+  for_each = var.create ? local.a_records : {}
+
+  name                = each.value.name
+  private_dns_zone_id = azurerm_private_dns_zone.default[each.value.zone_key].id
+  ttl                 = each.value.ttl
+  records             = each.value.records
+  tags                = local.tags
+}
