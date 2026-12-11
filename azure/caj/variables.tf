@@ -245,3 +245,9 @@ variable "containers" {
   }))
   description = "Containers. `secret_env` maps an env var name to a key in `secrets`."
 }
+
+variable "ignore_image_changes" {
+  type        = bool
+  default     = false
+  description = "Ignore container image changes made outside Terraform, for pipelines that roll images with `az containerapp update --image`. Terraform then sets the image only at creation. Choose at creation: switching later moves the resource to another address (use a `moved` block)."
+}

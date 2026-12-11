@@ -66,3 +66,15 @@ run "name_too_long" {
   }
   expect_failures = [azurerm_container_app.default[0]]
 }
+
+run "ignore_image_changes_selects_the_other_block" {
+  command = plan
+  variables {
+    ignore_image_changes = true
+  }
+
+  assert {
+    condition     = length(azurerm_container_app.default) == 0 && length(azurerm_container_app.image_managed_externally) == 1
+    error_message = "The toggle should use the image_managed_externally block."
+  }
+}

@@ -51,6 +51,7 @@ These follow the repository's module patterns (`main.tf`, `variables.tf`, `outpu
 - **Keyed maps, not lists**, for anything repeated (subnets, role assignments, links, records), so adding an item never re-creates the others.
 - **Diagnostics** are an object, `diagnostics = { log_analytics_workspace_id = ... }`, so the count is known at plan time even when the workspace is created in the same apply.
 - **Nested modules use relative paths** (`../diagnostic`, `../pep`, `../regions`), so one `?ref=` pins the whole set.
+- **Image rollout.** By default Terraform owns the container image in `ca` and `caj`. Set `ignore_image_changes = true` when CI rolls images with `az containerapp update --image`; Terraform then sets the image only at creation. Because `ignore_changes` can't be conditional, the toggle selects one of two otherwise identical resource blocks (`scripts/check-twin-blocks.py` keeps them in sync), so choose it at creation or add a `moved` block when switching.
 - **No secret values in state.** Container apps and jobs use Key Vault references; Postgres takes a write-only, ephemeral-capable password.
 - **Tests.** Each module has `tests/*.tftest.hcl` with a mock provider. Run `scripts/test-azure-modules.sh [module ...]` (or let CI run it).
 

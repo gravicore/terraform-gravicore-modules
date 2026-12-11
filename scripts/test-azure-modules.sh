@@ -14,6 +14,8 @@ else
   for e in "$root"/azure/examples/*/; do modules+=("examples/$(basename "$e")"); done
 fi
 
+python3 "$root/scripts/check-twin-blocks.py" || exit 1
+
 failed=()
 for m in "${modules[@]}"; do
   dir="$root/azure/$m"
