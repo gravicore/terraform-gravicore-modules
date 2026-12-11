@@ -2,29 +2,21 @@
 # Module Standard Variables
 # ----------------------------------------------------------------------------------------------------------------------
 
-
 variable "name" {
   type        = string
   default     = "id"
-  description = "The name of the module"
+  description = "The name of the module, used as the last part of generated resource names"
 }
 
 variable "terraform_module" {
   type        = string
-  default     = "gravicore/terraform-gravicore-modules/azure/ca"
+  default     = "gravicore/terraform-gravicore-modules/azure/id"
   description = "The owner and name of the Terraform module"
 }
 
 variable "az_region" {
   type        = string
-  default     = ""
-  description = "The Azure region to deploy module into"
-}
-
-variable "resource_group_name" {
-  type        = string
-  default     = ""
-  description = "The name of the Azure resource group"
+  description = "The Azure region to deploy module into (any format the regions module accepts, e.g. `westus` or `West US`)"
 }
 
 variable "create" {
@@ -79,7 +71,7 @@ variable "tags" {
 
 variable "desc_prefix" {
   type        = string
-  default     = "Grvc:"
+  default     = "Gravicore:"
   description = "The prefix to add to any descriptions attached to resources"
 }
 
@@ -108,9 +100,13 @@ variable "delimiter" {
 }
 
 locals {
-  environment_prefix = coalesce(var.environment_prefix, join(var.delimiter, compact([var.namespace, var.environment])))
-  stage_prefix       = coalesce(var.stage_prefix, join(var.delimiter, compact([local.environment_prefix, var.stage])))
-  module_prefix      = coalesce(var.module_prefix, join(var.delimiter, compact([local.stage_prefix, var.application, module.azure_region.location_short, var.name])))
+  location           = module.azure_region.location
+  location_short     = module.azure_region.location_short
+  environment_prefix = var.environment_prefix != "" ? var.environment_prefix : join(var.delimiter, compact([var.namespace, var.environment]))
+  stage_prefix       = var.stage_prefix != "" ? var.stage_prefix : join(var.delimiter, compact([local.environment_prefix, var.stage]))
+  # Generated names are <name_prefix>-<per-resource prefix>-<name>.
+  name_prefix   = join(var.delimiter, compact([local.stage_prefix, var.application, local.location_short]))
+  module_prefix = var.module_prefix != "" ? var.module_prefix : join(var.delimiter, compact([local.name_prefix, var.name]))
 
   business_tags = {
     namespace          = var.namespace
@@ -121,7 +117,7 @@ locals {
     stage      = var.stage
     module     = var.name
     repository = var.repository
-    region     = var.az_region
+    region     = local.location
   }
   automation_tags = {
     terraform_module = var.terraform_module
@@ -143,48 +139,31 @@ locals {
 # Module Variables
 # ----------------------------------------------------------------------------------------------------------------------
 
+variable "resource_group_name" {
+  type        = string
+  description = "Resource group for the identities."
+}
 
-
-variable "identity" {
-  description = "Map of User assigned managed identities and their role assignments and key vault access policies"
+variable "identities" {
   type = map(object({
-    prefix = string
-    role_assignments = optional(list(object({
+    name = optional(string)
+    role_assignments = optional(map(object({
       scope                = string
       role_definition_name = string
-    })))
-    kv_access_policies = optional(list(object({
-      key_vault_id            = string
-      key_permissions         = optional(list(string))
-      secret_permissions      = optional(list(string))
-      certificate_permissions = optional(list(string))
-    })))
+      condition            = optional(string)
+      description          = optional(string)
+    })), {})
+    federated_identity_credentials = optional(map(object({
+      subject  = string
+      issuer   = optional(string, "https://token.actions.githubusercontent.com")
+      audience = optional(list(string), ["api://AzureADTokenExchange"])
+    })), {})
   }))
-  default = {}
+  default     = {}
+  nullable    = false
+  description = <<EOT
+User-assigned managed identities keyed by role (for example `app`, `deploy`). Name defaults to `<name prefix>-<key>-id`.
+- `role_assignments`: keyed by a stable key, so one identity can hold several roles on the same scope. `condition` is an ABAC condition (version 2.0), for example to limit which roles a deploy identity may assign.
+- `federated_identity_credentials`: keyed by credential name. Defaults are GitHub Actions OIDC; set `subject` such as `repo:<org>/<repo>:environment:<env>`.
+EOT
 }
-
-
-locals {
-  flattened_role_assignments = flatten([
-    for k, v in var.identity : [
-      for role_assignment in v.role_assignments : {
-        identity_key         = k
-        scope                = role_assignment.scope
-        role_definition_name = role_assignment.role_definition_name
-      }
-    ] if v.role_assignments != null && v.role_assignments != []
-  ])
-
-  flattened_kv_access_policies = flatten([
-    for k, v in var.identity : [
-      for policy in v.kv_access_policies : {
-        identity_key            = k
-        key_vault_id            = policy.key_vault_id
-        key_permissions         = policy.key_permissions
-        secret_permissions      = policy.secret_permissions
-        certificate_permissions = policy.certificate_permissions
-      }
-    ] if v.kv_access_policies != null && v.kv_access_policies != []
-  ])
-}
-

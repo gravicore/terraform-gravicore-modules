@@ -54,6 +54,29 @@ This is a collection of reusable Terraform modules for Gravicore's cloud automat
 | [Workspaces](aws/wrkspcs)                                | A module for deploying Amazon WorkSpaces [Amazon WorkSpaces](https://aws.amazon.com/workspaces/).                                                                                                                                                                                                                         |
 | [Web Applciation Firewall](aws/waf)                      | A module for deploying Amazon WorkSpaces Web ACL [Amazon WorkSpaces Cost Optimizer](https://aws.amazon.com/waf/).                                                                                                                                                                                                                         |
 
+### Azure
+
+The modules below target azurerm 5.x and Terraform 1.11 or later; see [azure/README.md](azure/README.md) for requirements, conventions and migration from earlier tags. Other folders under `azure/` target azurerm 3.x.
+
+| Module | Description |
+| :----- | :---------- |
+| [Container App](azure/ca) | One [Azure Container Apps](https://learn.microsoft.com/azure/container-apps/) app with Key Vault-referenced secrets. |
+| [Container Apps Environment](azure/cae) | Internal, workload-profiles Container Apps environment with private DNS. |
+| [Container Apps Job](azure/caj) | Container Apps job with manual, schedule or event trigger. |
+| [Container Registry](azure/cr) | Private Premium [Azure Container Registry](https://learn.microsoft.com/azure/container-registry/). |
+| [Diagnostic Setting](azure/diagnostic) | Diagnostic setting to Log Analytics and/or storage. |
+| [Managed Identity](azure/id) | User-assigned identities with role assignments and federated credentials. |
+| [Key Vault](azure/kv) | Private, RBAC-only [Azure Key Vault](https://learn.microsoft.com/azure/key-vault/). |
+| [Log Analytics](azure/log) | Log Analytics workspace. |
+| [Monitor](azure/monitor) | Action groups and metric, log query and activity log alerts. |
+| [NAT Gateway](azure/nat) | NAT gateway with a static egress IP. |
+| [Private DNS](azure/pdns) | Private DNS zones, VNet links and records. |
+| [Private Endpoint](azure/pep) | Private endpoints to Azure resources or Private Link services. |
+| [PostgreSQL Flexible Server](azure/psql) | VNet-integrated PostgreSQL Flexible Server. |
+| [Resource Group](azure/rg) | Resource groups with optional locks. |
+| [Storage Account](azure/st) | Private storage account (optionally ADLS Gen2) with containers and lifecycle rules. |
+| [Virtual Network](azure/vnet) | VNet with subnets, NSGs, NAT association and peering. |
+
 ## Contributing
 
 ### Bug Reports & Feature Requests

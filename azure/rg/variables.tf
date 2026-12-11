@@ -1,10 +1,11 @@
 # ----------------------------------------------------------------------------------------------------------------------
 # Module Standard Variables
 # ----------------------------------------------------------------------------------------------------------------------
+
 variable "name" {
   type        = string
   default     = "rg"
-  description = "The name of the module"
+  description = "The name of the module, used as the last part of generated resource names"
 }
 
 variable "terraform_module" {
@@ -15,14 +16,7 @@ variable "terraform_module" {
 
 variable "az_region" {
   type        = string
-  default     = ""
-  description = "The Azure region to deploy module into"
-}
-
-variable "resource_group_name" {
-  type        = string
-  default     = ""
-  description = "The name of the Azure resource group"
+  description = "The Azure region to deploy module into (any format the regions module accepts, e.g. `westus` or `West US`)"
 }
 
 variable "create" {
@@ -77,7 +71,7 @@ variable "tags" {
 
 variable "desc_prefix" {
   type        = string
-  default     = "Grvcr:"
+  default     = "Gravicore:"
   description = "The prefix to add to any descriptions attached to resources"
 }
 
@@ -106,9 +100,13 @@ variable "delimiter" {
 }
 
 locals {
-  environment_prefix = coalesce(var.environment_prefix, join(var.delimiter, compact([var.namespace, var.environment])))
-  stage_prefix       = coalesce(var.stage_prefix, join(var.delimiter, compact([local.environment_prefix, var.stage])))
-  module_prefix      = coalesce(var.module_prefix, join(var.delimiter, compact([local.stage_prefix, var.application, module.azure_region.location_short, var.name])))
+  location           = module.azure_region.location
+  location_short     = module.azure_region.location_short
+  environment_prefix = var.environment_prefix != "" ? var.environment_prefix : join(var.delimiter, compact([var.namespace, var.environment]))
+  stage_prefix       = var.stage_prefix != "" ? var.stage_prefix : join(var.delimiter, compact([local.environment_prefix, var.stage]))
+  # Generated names are <name_prefix>-<per-resource prefix>-<name>.
+  name_prefix   = join(var.delimiter, compact([local.stage_prefix, var.application, local.location_short]))
+  module_prefix = var.module_prefix != "" ? var.module_prefix : join(var.delimiter, compact([local.name_prefix, var.name]))
 
   business_tags = {
     namespace          = var.namespace
@@ -119,7 +117,7 @@ locals {
     stage      = var.stage
     module     = var.name
     repository = var.repository
-    region     = var.az_region
+    region     = local.location
   }
   automation_tags = {
     terraform_module = var.terraform_module
@@ -143,10 +141,21 @@ locals {
 
 variable "resource_groups" {
   type = map(object({
+    name       = optional(string)
     prefix     = optional(string)
     lock_level = optional(string, "CanNotDelete")
+    tags       = optional(map(string), {})
   }))
   default     = {}
-  description = "A map of resource group objects"
-}
+  nullable    = false
+  description = <<EOT
+Resource groups to create, keyed by a stable key.
+- `name`: full name; overrides the generated `<name prefix>-<prefix>-rg`.
+- `lock_level`: `CanNotDelete` (default, also used when null), `ReadOnly`, or `none` for no lock. Use `none` for groups that a DR test deletes.
+EOT
 
+  validation {
+    condition     = alltrue([for rg in values(var.resource_groups) : contains(["CanNotDelete", "ReadOnly", "none"], rg.lock_level)])
+    error_message = "lock_level must be CanNotDelete, ReadOnly or none."
+  }
+}

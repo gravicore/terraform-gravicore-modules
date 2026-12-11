@@ -5,7 +5,7 @@
 variable "name" {
   type        = string
   default     = "kv"
-  description = "The name of the module"
+  description = "The name of the module, used as the last part of generated resource names"
 }
 
 variable "terraform_module" {
@@ -16,14 +16,7 @@ variable "terraform_module" {
 
 variable "az_region" {
   type        = string
-  default     = ""
-  description = "The Azure region to deploy module into"
-}
-
-variable "resource_group_name" {
-  type        = string
-  default     = ""
-  description = "The name of the Azure resource group"
+  description = "The Azure region to deploy module into (any format the regions module accepts, e.g. `westus` or `West US`)"
 }
 
 variable "create" {
@@ -78,7 +71,7 @@ variable "tags" {
 
 variable "desc_prefix" {
   type        = string
-  default     = "Grvc:"
+  default     = "Gravicore:"
   description = "The prefix to add to any descriptions attached to resources"
 }
 
@@ -97,19 +90,23 @@ variable "stage_prefix" {
 variable "module_prefix" {
   type        = string
   default     = ""
-  description = "Concatenation of `namespace`, `environment`, `stage` and `name`"
+  description = "Concatenation of `namespace`, `environment`, `stage`, `application`, `region` and `name`"
 }
 
 variable "delimiter" {
   type        = string
   default     = "-"
-  description = "Delimiter to be used between `namespace`, `environment`, `stage`, `name`"
+  description = "Delimiter to be used between `namespace`, `environment`, `stage`, `application`, `region` and `name`"
 }
 
 locals {
-  environment_prefix = coalesce(var.environment_prefix, join(var.delimiter, compact([var.namespace, var.environment])))
-  stage_prefix       = coalesce(var.stage_prefix, join(var.delimiter, compact([local.environment_prefix, var.stage])))
-  module_prefix      = coalesce(var.module_prefix, join(var.delimiter, compact([local.stage_prefix, var.application, module.azure_region.location_short, var.name])))
+  location           = module.azure_region.location
+  location_short     = module.azure_region.location_short
+  environment_prefix = var.environment_prefix != "" ? var.environment_prefix : join(var.delimiter, compact([var.namespace, var.environment]))
+  stage_prefix       = var.stage_prefix != "" ? var.stage_prefix : join(var.delimiter, compact([local.environment_prefix, var.stage]))
+  # Generated names are <name_prefix>-<per-resource prefix>-<name>.
+  name_prefix   = join(var.delimiter, compact([local.stage_prefix, var.application, local.location_short]))
+  module_prefix = var.module_prefix != "" ? var.module_prefix : join(var.delimiter, compact([local.name_prefix, var.name]))
 
   business_tags = {
     namespace          = var.namespace
@@ -120,7 +117,7 @@ locals {
     stage      = var.stage
     module     = var.name
     repository = var.repository
-    region     = var.az_region
+    region     = local.location
   }
   automation_tags = {
     terraform_module = var.terraform_module
@@ -139,263 +136,95 @@ locals {
 }
 
 # ----------------------------------------------------------------------------------------------------------------------
-# Keyvault Variables
+# Module Variables
 # ----------------------------------------------------------------------------------------------------------------------
 
-variable "key_vault_sku_pricing_tier" {
-  description = "The name of the SKU used for the Key Vault. The options are: `standard`, `premium`."
+variable "resource_group_name" {
+  type        = string
+  description = "Resource group for the vault."
+}
+
+variable "name_override" {
+  type        = string
+  default     = null
+  description = "Full vault name (3 to 24 characters, globally unique). Overrides the generated `<name prefix>-<prefix>-<name>`."
+}
+
+variable "prefix" {
+  type        = string
+  default     = null
+  description = "Optional name part between the name prefix and `kv`."
+}
+
+variable "sku_name" {
+  type        = string
   default     = "standard"
-}
-
-variable "enabled_for_deployment" {
-  description = "Allow Virtual Machines to retrieve certificates stored as secrets from the key vault."
-  default     = true
-}
-
-variable "enabled_for_disk_encryption" {
-  description = "Allow Disk Encryption to retrieve secrets from the vault and unwrap keys."
-  default     = true
-}
-
-variable "enabled_for_template_deployment" {
-  description = "Allow Azure Resource Manager to retrieve secrets from the key vault."
-  default     = true
-}
-variable "public_network_access_enabled" {
-  description = "Allow public network access to the key vault for secret retrieval."
-  default     = false
-}
-
-variable "enable_rbac_authorization" {
-  description = "Specify whether Azure Key Vault uses Role Based Access Control (RBAC) for authorization of data actions"
-  default     = false
+  description = "`standard` or `premium`."
 }
 
 variable "purge_protection_enabled" {
-  description = "Is Purge Protection enabled for this Key Vault?"
-  default     = false
-}
-
-
-
-variable "network_acls" {
-  description = "Network rules to apply to key vault."
-  type = object({
-    bypass                     = string
-    default_action             = string
-    ip_rules                   = optional(list(string), [])
-    virtual_network_subnet_ids = optional(list(string), [])
-  })
-  default = null
-}
-
-variable "private_endpoints" {
-  description = "List of private endpoints to create for the Key Vault."
-  type = list(object({
-    name                 = optional(string, "pep")
-    subnet_id            = string
-    private_dns_zone_ids = optional(list(string), null)
-    subresource_name     = optional(string, "vault")
-    resource_group_name  = string
-  }))
-  default = []
+  type        = bool
+  default     = true
+  description = "Purge protection. Once on it can't be turned off, and a deleted vault's name stays reserved for the retention period."
 }
 
 variable "soft_delete_retention_days" {
-  description = "The number of days that items should be retained for once soft-deleted. The valid value can be between 7 and 90 days"
+  type        = number
   default     = 90
+  description = "Soft-delete retention, 7 to 90 days."
 }
 
-variable "certificate_contacts" {
-  description = "Contact information to send notifications triggered by certificate lifetime events"
-  type = list(object({
-    email = optional(string, "")
-    name  = optional(string, "")
-    phone = optional(string, "")
-  }))
-  default = []
+variable "public_network_access_enabled" {
+  type        = bool
+  default     = false
+  description = "Public network access. Off by default; reach the vault through the private endpoint."
 }
 
-variable "logs_destinations_ids" {
+variable "trusted_services_bypass" {
+  type        = bool
+  default     = true
+  description = "Let trusted Azure services through the firewall."
+}
+
+variable "allowed_ip_rules" {
   type        = list(string)
   default     = []
-  description = "List of destination resources IDs for logs diagnostic destination."
+  nullable    = false
+  description = "Public IPs or CIDRs allowed through the firewall. Only applies when public access is on."
 }
 
-variable "access_policies" {
-  description = "List of access policies for the Key Vault."
-  type = list(object({
-    object_ids                       = optional(list(string), [])
-    azure_ad_group_names             = optional(list(string), [])
-    azure_ad_user_principal_names    = optional(list(string), [])
-    azure_ad_service_principal_names = optional(list(string), [])
-    certificate_permissions          = optional(list(string), [])
-    key_permissions                  = optional(list(string), [])
-    secret_permissions               = optional(list(string), [])
-    storage_permissions              = optional(list(string), [])
+variable "deployer_role_names" {
+  type        = list(string)
+  default     = []
+  nullable    = false
+  description = "Roles to grant the identity running Terraform on this vault (for example `Key Vault Secrets Officer` if the caller writes secrets). Empty by default: this module writes no secrets."
+}
+
+variable "role_assignments" {
+  type = map(object({
+    principal_id         = string
+    role_definition_name = string
+    principal_type       = optional(string)
   }))
-  default = []
+  default     = {}
+  nullable    = false
+  description = "Role assignments on the vault keyed by a stable key (for example `app = { principal_id = ..., role_definition_name = \"Key Vault Secrets User\" }`)."
 }
 
-variable "rbac_access_policies" {
-  description = "List of RBAC access policies for the Key Vault."
-  type = list(object({
-    object_ids                       = optional(list(string), [])
-    azure_ad_group_names             = optional(list(string), [])
-    azure_ad_user_principal_names    = optional(list(string), [])
-    azure_ad_service_principal_names = optional(list(string), [])
-    role_definition_names            = optional(list(string), [])
-  }))
-  default = []
+variable "private_endpoint" {
+  type = object({
+    subnet_id           = string
+    private_dns_zone_id = optional(string)
+    resource_group_name = optional(string)
+  })
+  default     = null
+  description = "Private endpoint for the `vault` sub-resource. `private_dns_zone_id` is the `privatelink.vaultcore.azure.net` zone."
 }
 
-
-locals {
-  access_policies = [
-    for p in var.access_policies : merge({
-      azure_ad_group_names             = []
-      object_ids                       = []
-      azure_ad_user_principal_names    = []
-      certificate_permissions          = []
-      key_permissions                  = []
-      secret_permissions               = []
-      storage_permissions              = []
-      azure_ad_service_principal_names = []
-    }, p)
-  ]
-
-  azure_ad_group_names             = distinct(flatten(local.access_policies[*].azure_ad_group_names))
-  azure_ad_user_principal_names    = distinct(flatten(local.access_policies[*].azure_ad_user_principal_names))
-  azure_ad_service_principal_names = distinct(flatten(local.access_policies[*].azure_ad_service_principal_names))
-
-  group_object_ids = { for g in data.azuread_group.adgrp : lower(g.display_name) => g.id }
-  user_object_ids  = { for u in data.azuread_user.adusr : lower(u.user_principal_name) => u.id }
-  spn_object_ids   = { for s in data.azuread_service_principal.adspn : lower(s.display_name) => s.id }
-
-  flattened_access_policies = concat(
-    flatten([
-      for p in local.access_policies : flatten([
-        for i in p.object_ids : {
-          object_id               = i
-          certificate_permissions = p.certificate_permissions
-          key_permissions         = p.key_permissions
-          secret_permissions      = p.secret_permissions
-          storage_permissions     = p.storage_permissions
-        }
-      ])
-    ]),
-    flatten([
-      for p in local.access_policies : flatten([
-        for n in p.azure_ad_group_names : {
-          object_id               = local.group_object_ids[lower(n)]
-          certificate_permissions = p.certificate_permissions
-          key_permissions         = p.key_permissions
-          secret_permissions      = p.secret_permissions
-          storage_permissions     = p.storage_permissions
-        }
-      ])
-    ]),
-    flatten([
-      for p in local.access_policies : flatten([
-        for n in p.azure_ad_user_principal_names : {
-          object_id               = local.user_object_ids[lower(n)]
-          certificate_permissions = p.certificate_permissions
-          key_permissions         = p.key_permissions
-          secret_permissions      = p.secret_permissions
-          storage_permissions     = p.storage_permissions
-        }
-      ])
-    ]),
-    flatten([
-      for p in local.access_policies : flatten([
-        for n in p.azure_ad_service_principal_names : {
-          object_id               = local.spn_object_ids[lower(n)]
-          certificate_permissions = p.certificate_permissions
-          key_permissions         = p.key_permissions
-          secret_permissions      = p.secret_permissions
-          storage_permissions     = p.storage_permissions
-        }
-      ])
-    ])
-  )
-
-  grouped_access_policies = { for p in local.flattened_access_policies : p.object_id => p... }
-
-  combined_access_policies = [
-    for k, v in local.grouped_access_policies : {
-      object_id               = k
-      certificate_permissions = distinct(flatten(v[*].certificate_permissions))
-      key_permissions         = distinct(flatten(v[*].key_permissions))
-      secret_permissions      = distinct(flatten(v[*].secret_permissions))
-      storage_permissions     = distinct(flatten(v[*].storage_permissions))
-    }
-  ]
-
+variable "diagnostics" {
+  type = object({
+    log_analytics_workspace_id = string
+  })
+  default     = null
+  description = "Workspace for audit logs and metrics. Null skips diagnostics. An object, so the decision is known at plan time even when the workspace is created in the same apply."
 }
-
-
-locals {
-  rbac_access_policies = [
-    for p in var.rbac_access_policies : merge({
-      azure_ad_group_names             = []
-      object_ids                       = []
-      azure_ad_user_principal_names    = []
-      azure_ad_service_principal_names = []
-      role_definition_names            = []
-    }, p)
-  ]
-
-  rbac_azure_ad_group_names             = distinct(flatten(local.rbac_access_policies[*].azure_ad_group_names))
-  rbac_azure_ad_user_principal_names    = distinct(flatten(local.rbac_access_policies[*].azure_ad_user_principal_names))
-  rbac_azure_ad_service_principal_names = distinct(flatten(local.rbac_access_policies[*].azure_ad_service_principal_names))
-
-  rbac_group_object_ids = { for g in data.azuread_group.adgrp : lower(g.display_name) => g.id }
-  rbac_user_object_ids  = { for u in data.azuread_user.adusr : lower(u.user_principal_name) => u.id }
-  rbac_spn_object_ids   = { for s in data.azuread_service_principal.adspn : lower(s.display_name) => s.id }
-
-  rbac_flattened_access_policies = concat(
-    flatten([
-      for p in local.rbac_access_policies : flatten([
-        for i in p.object_ids : {
-          object_id             = i
-          role_definition_names = p.role_definition_names
-        }
-      ])
-    ]),
-    flatten([
-      for p in local.rbac_access_policies : flatten([
-        for n in p.azure_ad_group_names : {
-          object_id             = local.rbac_group_object_ids[lower(n)]
-          role_definition_names = p.role_definition_names
-        }
-      ])
-    ]),
-    flatten([
-      for p in local.rbac_access_policies : flatten([
-        for n in p.azure_ad_user_principal_names : {
-          object_id             = local.rbac_user_object_ids[lower(n)]
-          role_definition_names = p.role_definition_names
-        }
-      ])
-    ]),
-    flatten([
-      for p in local.rbac_access_policies : flatten([
-        for n in p.azure_ad_service_principal_names : {
-          object_id             = local.rbac_spn_object_ids[lower(n)]
-          role_definition_names = p.role_definition_names
-        }
-      ])
-    ])
-  )
-
-  rbac_grouped_access_policies = { for p in local.rbac_flattened_access_policies : p.object_id => p... }
-
-  rbac_combined_access_policies = [
-    for k, v in local.rbac_grouped_access_policies : {
-      object_id             = k
-      role_definition_names = distinct(flatten(v[*].role_definition_names))
-    }
-  ]
-
-}
-

@@ -5,7 +5,7 @@
 variable "name" {
   type        = string
   default     = "log"
-  description = "The name of the module"
+  description = "The name of the module, used as the last part of generated resource names"
 }
 
 variable "terraform_module" {
@@ -16,14 +16,7 @@ variable "terraform_module" {
 
 variable "az_region" {
   type        = string
-  default     = ""
-  description = "The Azure region to deploy module into"
-}
-
-variable "resource_group_name" {
-  type        = string
-  default     = ""
-  description = "The name of the Azure resource group"
+  description = "The Azure region to deploy module into (any format the regions module accepts, e.g. `westus` or `West US`)"
 }
 
 variable "create" {
@@ -78,7 +71,7 @@ variable "tags" {
 
 variable "desc_prefix" {
   type        = string
-  default     = "Grvcr:"
+  default     = "Gravicore:"
   description = "The prefix to add to any descriptions attached to resources"
 }
 
@@ -97,19 +90,23 @@ variable "stage_prefix" {
 variable "module_prefix" {
   type        = string
   default     = ""
-  description = "Concatenation of `namespace`, `environment`, `stage` and `name`"
+  description = "Concatenation of `namespace`, `environment`, `stage`, `application`, `region` and `name`"
 }
 
 variable "delimiter" {
   type        = string
   default     = "-"
-  description = "Delimiter to be used between `namespace`, `environment`, `stage`, `name`"
+  description = "Delimiter to be used between `namespace`, `environment`, `stage`, `application`, `region` and `name`"
 }
 
 locals {
-  environment_prefix = coalesce(var.environment_prefix, join(var.delimiter, compact([var.namespace, var.environment])))
-  stage_prefix       = coalesce(var.stage_prefix, join(var.delimiter, compact([local.environment_prefix, var.stage])))
-  module_prefix      = coalesce(var.module_prefix, join(var.delimiter, compact([local.stage_prefix, var.application, module.azure_region.location_short, var.name])))
+  location           = module.azure_region.location
+  location_short     = module.azure_region.location_short
+  environment_prefix = var.environment_prefix != "" ? var.environment_prefix : join(var.delimiter, compact([var.namespace, var.environment]))
+  stage_prefix       = var.stage_prefix != "" ? var.stage_prefix : join(var.delimiter, compact([local.environment_prefix, var.stage]))
+  # Generated names are <name_prefix>-<per-resource prefix>-<name>.
+  name_prefix   = join(var.delimiter, compact([local.stage_prefix, var.application, local.location_short]))
+  module_prefix = var.module_prefix != "" ? var.module_prefix : join(var.delimiter, compact([local.name_prefix, var.name]))
 
   business_tags = {
     namespace          = var.namespace
@@ -120,7 +117,7 @@ locals {
     stage      = var.stage
     module     = var.name
     repository = var.repository
-    region     = var.az_region
+    region     = local.location
   }
   automation_tags = {
     terraform_module = var.terraform_module
@@ -138,50 +135,69 @@ locals {
   )
 }
 
-
 # ----------------------------------------------------------------------------------------------------------------------
-# Module variables
+# Module Variables
 # ----------------------------------------------------------------------------------------------------------------------
 
-variable "log_analytics_workspaces" {
+variable "resource_group_name" {
+  type        = string
+  description = "Resource group for the workspace."
+}
+
+variable "name_override" {
+  type        = string
+  default     = null
+  description = "Full workspace name. Overrides the generated `<name prefix>-<prefix>-<name>`."
+}
+
+variable "prefix" {
+  type        = string
+  default     = null
+  description = "Optional name part between the name prefix and `log`."
+}
+
+variable "retention_in_days" {
+  type        = number
+  default     = 90
+  description = "Interactive retention, 30 to 730 days."
+
+  validation {
+    condition     = var.retention_in_days >= 30 && var.retention_in_days <= 730
+    error_message = "Must be between 30 and 730."
+  }
+}
+
+variable "daily_quota_gb" {
+  type        = number
+  default     = -1
+  description = "Daily ingestion cap in GB. -1 means no cap."
+}
+
+variable "local_authentication_enabled" {
+  type        = bool
+  default     = false
+  description = "Allow shared-key ingestion and queries. Off by default; diagnostic settings and the Azure Monitor agent use Entra ID. Container Apps environments with `logs_destination = \"log-analytics\"` need it on."
+}
+
+variable "internet_ingestion_access_type" {
+  type        = string
+  default     = "Enabled"
+  description = "`Enabled` or `Disabled`. Disable only with an Azure Monitor Private Link Scope in place."
+}
+
+variable "internet_query_access_type" {
+  type        = string
+  default     = "Enabled"
+  description = "`Enabled` or `Disabled`. Disable only with an Azure Monitor Private Link Scope in place."
+}
+
+variable "role_assignments" {
   type = map(object({
-    security_center_workspace          = optional(bool)
-    contributors                       = optional(list(string), [])
-    allow_resource_only_permissions    = optional(bool)
-    local_authentication_disabled      = optional(bool)
-    sku                                = optional(string)
-    retention_in_days                  = optional(number)
-    daily_quota_gb                     = optional(number)
-    cmk_for_query_forced               = optional(bool)
-    internet_ingestion_enabled         = optional(bool)
-    internet_query_enabled             = optional(bool)
-    reservation_capacity_in_gb_per_day = optional(number)
-    solutions = optional(list(object({
-      solution_name = string
-      publisher     = string
-      product       = string
-    })))
-    timeouts = optional(object({
-      create = optional(string)
-      update = optional(string)
-      read   = optional(string)
-      delete = optional(string)
-    }))
+    principal_id         = string
+    role_definition_name = string
+    principal_type       = optional(string)
   }))
-  default = {}
+  default     = {}
+  nullable    = false
+  description = "Role assignments on the workspace keyed by a stable key (for example `ops-readers = { principal_id = ..., role_definition_name = \"Log Analytics Reader\" }`)."
 }
-
-locals {
-  workspace_map = var.log_analytics_workspaces
-
-  role_assignments = [
-    for ws_key, ws in local.workspace_map :
-    [for principal_id in ws.contributors : {
-      key          = ws_key
-      principal_id = principal_id
-    }]
-  ]
-
-  flat_role_assignments = flatten(local.role_assignments)
-}
-

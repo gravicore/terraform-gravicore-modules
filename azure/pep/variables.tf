@@ -1,10 +1,11 @@
 # ----------------------------------------------------------------------------------------------------------------------
 # Module Standard Variables
 # ----------------------------------------------------------------------------------------------------------------------
+
 variable "name" {
   type        = string
   default     = "pep"
-  description = "The name of the main module which call the this module"
+  description = "The name of the module, used as the last part of generated resource names"
 }
 
 variable "terraform_module" {
@@ -15,14 +16,7 @@ variable "terraform_module" {
 
 variable "az_region" {
   type        = string
-  default     = ""
-  description = "The Azure region to deploy module into"
-}
-
-variable "resource_group_name" {
-  type        = string
-  default     = ""
-  description = "The name of the Azure resource group"
+  description = "The Azure region to deploy module into (any format the regions module accepts, e.g. `westus` or `West US`)"
 }
 
 variable "create" {
@@ -77,7 +71,7 @@ variable "tags" {
 
 variable "desc_prefix" {
   type        = string
-  default     = "Grvc:"
+  default     = "Gravicore:"
   description = "The prefix to add to any descriptions attached to resources"
 }
 
@@ -106,10 +100,13 @@ variable "delimiter" {
 }
 
 locals {
-  environment_prefix = coalesce(var.environment_prefix, join(var.delimiter, compact([var.namespace, var.environment])))
-  stage_prefix       = coalesce(var.stage_prefix, join(var.delimiter, compact([local.environment_prefix, var.stage])))
-  subnet_prefix      = element(split("-", element(split("/", var.subnet_id), length(split("/", var.subnet_id)) - 1)), 5)
-  module_prefix      = coalesce(var.module_prefix, join(var.delimiter, compact([local.stage_prefix, var.application, module.azure_region.location_short, var.subresource_name, "${local.subnet_prefix}snet", var.name])))
+  location           = module.azure_region.location
+  location_short     = module.azure_region.location_short
+  environment_prefix = var.environment_prefix != "" ? var.environment_prefix : join(var.delimiter, compact([var.namespace, var.environment]))
+  stage_prefix       = var.stage_prefix != "" ? var.stage_prefix : join(var.delimiter, compact([local.environment_prefix, var.stage]))
+  # Generated names are <name_prefix>-<per-resource prefix>-<name>.
+  name_prefix   = join(var.delimiter, compact([local.stage_prefix, var.application, local.location_short]))
+  module_prefix = var.module_prefix != "" ? var.module_prefix : join(var.delimiter, compact([local.name_prefix, var.name]))
 
   business_tags = {
     namespace          = var.namespace
@@ -120,7 +117,7 @@ locals {
     stage      = var.stage
     module     = var.name
     repository = var.repository
-    region     = var.az_region
+    region     = local.location
   }
   automation_tags = {
     terraform_module = var.terraform_module
@@ -142,74 +139,33 @@ locals {
 # Module Variables
 # ----------------------------------------------------------------------------------------------------------------------
 
+variable "resource_group_name" {
+  type        = string
+  description = "Resource group for the private endpoints."
+}
 
-variable "ip_configurations" {
-  description = <<EOD
-List of IP Configuration object. Any modification to the parameters of the IP Configuration object forces a new resource to be created.
-```
-name               = Name of the IP Configuration.
-member_name        = Member name of the IP Configuration. If it is not specified, it will use the value of `subresource_name`. Only valid if `target_resource` is not a Private Link Service.
-subresource_name   = Subresource name of the IP Configuration. Only valid if `target_resource` is not a Private Link Service.
-private_ip_address = Private IP address within the Subnet of the Private Endpoint.
-```
-EOD
-  type = list(object({
-    name               = optional(string, "default")
-    member_name        = optional(string)
-    subresource_name   = optional(string)
-    private_ip_address = string
+variable "endpoints" {
+  type = map(object({
+    name                 = optional(string)
+    subnet_id            = string
+    resource_id          = optional(string)
+    resource_alias       = optional(string)
+    subresource_names    = optional(list(string), [])
+    private_dns_zone_ids = optional(list(string), [])
+    is_manual_connection = optional(bool, false)
+    request_message      = optional(string, "Private endpoint connection request")
+    static_ip_configurations = optional(list(object({
+      name               = string
+      private_ip_address = string
+      subresource_name   = optional(string)
+      member_name        = optional(string)
+    })), [])
   }))
-  default  = []
-  nullable = false
+  default     = {}
+  nullable    = false
+  description = <<EOT
+Private endpoints keyed by a stable key (for example `kv`, `st-blob`, `st-dfs`, `saas`).
+- Set `resource_id` (Azure resource in this tenant, with `subresource_names` such as `["vault"]` or `["blob"]`) or `resource_alias` (a Private Link service alias from another tenant, which always needs `is_manual_connection = true`).
+- `private_dns_zone_ids`: creates a DNS zone group so Azure manages the A records. Leave empty for alias-based endpoints and create the records with the pdns module.
+EOT
 }
-
-variable "is_manual_connection" {
-  description = "Does the Private Endpoint require manual approval from the remote resource owner? Default to `false`."
-  type        = bool
-  default     = false
-}
-
-variable "request_message" {
-  description = "A message passed to the owner of the remote resource when the Private Endpoint attempts to establish the connection to the remote resource. Only valid if `is_manual_connection` is set to `true`."
-  type        = string
-  default     = "Private Endpoint Deployment"
-}
-
-variable "target_resource" {
-  description = "Private Link Service Alias or ID of the target resource."
-  type        = string
-
-  validation {
-    condition     = length(regexall("^([a-z0-9\\-]+)\\.([a-z0-9\\-]+)\\.([a-z]+)\\.(azure)\\.(privatelinkservice)$", var.target_resource)) == 1 || length(regexall("^\\/(subscriptions)\\/([a-z0-9\\-]+)\\/(resourceGroups)\\/([A-Za-z0-9\\-_]+)\\/(providers)\\/([A-Za-z\\.]+)\\/([A-Za-z]+)\\/([A-Za-z0-9\\-]+)", var.target_resource)) == 1
-    error_message = "The `target_resource` variable must be a Private Link Service Alias or a resource ID."
-  }
-}
-
-variable "subresource_name" {
-  description = "Name of the subresource corresponding to the target Azure resource. Only valid if `target_resource` is not a Private Link Service."
-  type        = string
-  default     = ""
-}
-
-variable "subnet_id" {
-  description = "The resource ID of the subnet for the private endpoint"
-  type        = string
-  default     = ""
-}
-
-variable "private_dns_zone_ids" {
-  description = "Private DNS Zone which a new record will be created for the Private Endpoint. One of `private_dns_zones_ids` or `private_dns_zones_names` must be specified."
-  type        = list(string)
-  default     = null
-}
-
-
-locals {
-  resource_alias              = length(regexall("^([a-z0-9\\-]+)\\.([a-z0-9\\-]+)\\.([a-z]+)\\.(azure)\\.(privatelinkservice)$", var.target_resource)) == 1 ? var.target_resource : null
-  resource_id                 = length(regexall("^\\/(subscriptions)\\/([a-z0-9\\-]+)\\/(resourceGroups)\\/([A-Za-z0-9\\-_]+)\\/(providers)\\/([A-Za-z\\.]+)\\/([A-Za-z]+)\\/([A-Za-z0-9\\-]+)", var.target_resource)) == 1 ? var.target_resource : null
-  is_not_private_link_service = local.resource_alias == null && !contains(try(split("/", local.resource_id), []), "privateLinkServices")
-
-  private_dns_zone_group_name     = local.is_not_private_link_service ? join(var.delimiter, [local.module_prefix, var.az_region, "pdnszg"]) : null
-  private_service_connection_name = join(var.delimiter, [local.module_prefix, var.az_region, "psc"])
-}
-

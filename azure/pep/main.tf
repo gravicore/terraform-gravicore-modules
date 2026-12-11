@@ -3,49 +3,55 @@
 # ----------------------------------------------------------------------------------------------------------------------
 
 module "azure_region" {
-  source       = "git::https://github.com/gravicore/terraform-gravicore-modules.git//azure/regions?ref=0.46.0"
+  source       = "../regions"
   azure_region = var.az_region
 }
 
-# ----------------------------------------------------------------------------------------------------------------------
-# Private endpoint creation
-# ----------------------------------------------------------------------------------------------------------------------
 resource "azurerm_private_endpoint" "default" {
-  count                         = var.create ? 1 : 0
-  name                          = local.module_prefix
-  resource_group_name           = var.resource_group_name
-  location                      = var.az_region
-  subnet_id                     = var.subnet_id
-  custom_network_interface_name = join(var.delimiter, [local.module_prefix, "nic"])
+  for_each = var.create ? var.endpoints : {}
 
-  dynamic "private_dns_zone_group" {
-    for_each = local.is_not_private_link_service ? ["enabled"] : []
-    content {
-      name                 = local.private_dns_zone_group_name
-      private_dns_zone_ids = var.private_dns_zone_ids
-    }
-  }
+  name                          = coalesce(each.value.name, join(var.delimiter, compact([local.name_prefix, each.key, var.name])))
+  custom_network_interface_name = "${coalesce(each.value.name, join(var.delimiter, compact([local.name_prefix, each.key, var.name])))}-nic"
+  location                      = local.location
+  resource_group_name           = var.resource_group_name
+  subnet_id                     = each.value.subnet_id
+  tags                          = local.tags
 
   private_service_connection {
-    name                              = local.private_service_connection_name
-    is_manual_connection              = var.is_manual_connection
-    request_message                   = var.is_manual_connection ? var.request_message : null
-    private_connection_resource_id    = local.resource_id
-    private_connection_resource_alias = local.resource_alias
-    subresource_names                 = local.is_not_private_link_service ? [var.subresource_name] : null
+    name                              = join(var.delimiter, compact([local.name_prefix, each.key, "psc"]))
+    is_manual_connection              = each.value.is_manual_connection
+    private_connection_resource_id    = each.value.resource_id
+    private_connection_resource_alias = each.value.resource_alias
+    subresource_names                 = each.value.resource_alias == null ? each.value.subresource_names : null
+    request_message                   = each.value.is_manual_connection ? each.value.request_message : null
+  }
+
+  dynamic "private_dns_zone_group" {
+    for_each = length(each.value.private_dns_zone_ids) > 0 ? [1] : []
+    content {
+      name                 = "default"
+      private_dns_zone_ids = each.value.private_dns_zone_ids
+    }
   }
 
   dynamic "ip_configuration" {
-    for_each = var.ip_configurations != [] ? var.ip_configurations : null
+    for_each = each.value.static_ip_configurations
     content {
       name               = ip_configuration.value.name
-      member_name        = local.is_not_private_link_service ? ip_configuration.value.member_name : null
-      subresource_name   = local.is_not_private_link_service ? coalesce(ip_configuration.value.subresource_name, var.subresource_name) : null
       private_ip_address = ip_configuration.value.private_ip_address
+      subresource_name   = ip_configuration.value.subresource_name
+      member_name        = ip_configuration.value.member_name
     }
   }
 
-
-  tags = local.tags
+  lifecycle {
+    precondition {
+      condition     = (each.value.resource_id == null) != (each.value.resource_alias == null)
+      error_message = "Endpoint ${each.key}: set exactly one of resource_id or resource_alias."
+    }
+    precondition {
+      condition     = each.value.resource_alias == null || each.value.is_manual_connection
+      error_message = "Endpoint ${each.key}: an alias (Private Link service in another tenant) needs is_manual_connection = true."
+    }
+  }
 }
-

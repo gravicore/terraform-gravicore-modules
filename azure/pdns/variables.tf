@@ -1,10 +1,11 @@
 # ----------------------------------------------------------------------------------------------------------------------
 # Module Standard Variables
 # ----------------------------------------------------------------------------------------------------------------------
+
 variable "name" {
   type        = string
   default     = "pdns"
-  description = "The name of the module"
+  description = "The name of the module, used as the last part of generated resource names"
 }
 
 variable "terraform_module" {
@@ -15,14 +16,7 @@ variable "terraform_module" {
 
 variable "az_region" {
   type        = string
-  default     = ""
-  description = "The Azure region to deploy module into"
-}
-
-variable "resource_group_name" {
-  type        = string
-  default     = ""
-  description = "The name of the Azure resource group"
+  description = "The Azure region to deploy module into (any format the regions module accepts, e.g. `westus` or `West US`)"
 }
 
 variable "create" {
@@ -77,7 +71,7 @@ variable "tags" {
 
 variable "desc_prefix" {
   type        = string
-  default     = "Grvc:"
+  default     = "Gravicore:"
   description = "The prefix to add to any descriptions attached to resources"
 }
 
@@ -106,9 +100,13 @@ variable "delimiter" {
 }
 
 locals {
-  environment_prefix = coalesce(var.environment_prefix, join(var.delimiter, compact([var.namespace, var.environment])))
-  stage_prefix       = coalesce(var.stage_prefix, join(var.delimiter, compact([local.environment_prefix, var.stage])))
-  module_prefix      = coalesce(var.module_prefix, join(var.delimiter, compact([local.stage_prefix, var.application, module.azure_region.location_short, var.name])))
+  location           = module.azure_region.location
+  location_short     = module.azure_region.location_short
+  environment_prefix = var.environment_prefix != "" ? var.environment_prefix : join(var.delimiter, compact([var.namespace, var.environment]))
+  stage_prefix       = var.stage_prefix != "" ? var.stage_prefix : join(var.delimiter, compact([local.environment_prefix, var.stage]))
+  # Generated names are <name_prefix>-<per-resource prefix>-<name>.
+  name_prefix   = join(var.delimiter, compact([local.stage_prefix, var.application, local.location_short]))
+  module_prefix = var.module_prefix != "" ? var.module_prefix : join(var.delimiter, compact([local.name_prefix, var.name]))
 
   business_tags = {
     namespace          = var.namespace
@@ -119,7 +117,7 @@ locals {
     stage      = var.stage
     module     = var.name
     repository = var.repository
-    region     = var.az_region
+    region     = local.location
   }
   automation_tags = {
     terraform_module = var.terraform_module
@@ -141,24 +139,34 @@ locals {
 # Module Variables
 # ----------------------------------------------------------------------------------------------------------------------
 
+variable "resource_group_name" {
+  type        = string
+  description = "Resource group for the zones."
+}
 
-variable "private_dns_zones" {
-  description = "List of Private DNS Zones."
+variable "zones" {
   type = map(object({
-    name                        = string
-    is_not_private_link_service = optional(bool, true)
-    vnets_ids                   = list(string)
-    vm_autoregistration_enabled = optional(bool, false)
+    name                 = string
+    virtual_network_ids  = optional(map(string), {})
+    registration_enabled = optional(bool, false)
+    resolution_policy    = optional(string, "Default")
+    a_records = optional(map(object({
+      name    = string
+      records = list(string)
+      ttl     = optional(number, 300)
+    })), {})
   }))
-  default = {}
+  default     = {}
+  nullable    = false
+  description = <<EOT
+Private DNS zones keyed by a stable key (for example `blob`, `vault`).
+- `virtual_network_ids`: VNets to link, keyed by a stable short name so adding a VNet never re-creates other links.
+- `resolution_policy`: `Default` or `NxDomainRedirect` (fall back to public DNS for names missing from a privatelink zone).
+- `a_records`: records keyed by a stable key, for endpoints without a DNS zone group (for example alias-based private endpoints) or an internal ingress IP.
+EOT
+
+  validation {
+    condition     = alltrue([for z in values(var.zones) : contains(["Default", "NxDomainRedirect"], z.resolution_policy)])
+    error_message = "resolution_policy must be Default or NxDomainRedirect."
+  }
 }
-
-
-locals {
-  flattened_dns_zones = flatten([
-    for dns_zone_key, dns_zone in var.private_dns_zones : [
-      for vnet_id in dns_zone.vnets_ids : merge({ key = dns_zone_key }, dns_zone, { vnet_id = vnet_id })
-    ]
-  ])
-}
-

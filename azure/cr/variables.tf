@@ -5,7 +5,7 @@
 variable "name" {
   type        = string
   default     = "cr"
-  description = "The name of the module"
+  description = "The name of the module, used as the last part of generated resource names"
 }
 
 variable "terraform_module" {
@@ -16,14 +16,7 @@ variable "terraform_module" {
 
 variable "az_region" {
   type        = string
-  default     = ""
-  description = "The Azure region to deploy module into"
-}
-
-variable "resource_group_name" {
-  type        = string
-  default     = ""
-  description = "The name of the Azure resource group"
+  description = "The Azure region to deploy module into (any format the regions module accepts, e.g. `westus` or `West US`)"
 }
 
 variable "create" {
@@ -78,7 +71,7 @@ variable "tags" {
 
 variable "desc_prefix" {
   type        = string
-  default     = "Grvcr:"
+  default     = "Gravicore:"
   description = "The prefix to add to any descriptions attached to resources"
 }
 
@@ -97,19 +90,23 @@ variable "stage_prefix" {
 variable "module_prefix" {
   type        = string
   default     = ""
-  description = "Concatenation of `namespace`, `environment`, `stage` and `name`"
+  description = "Concatenation of `namespace`, `environment`, `stage`, `application`, `region` and `name`"
 }
 
 variable "delimiter" {
   type        = string
   default     = "-"
-  description = "Delimiter to be used between `namespace`, `environment`, `stage`, `name`"
+  description = "Delimiter to be used between `namespace`, `environment`, `stage`, `application`, `region` and `name`"
 }
 
 locals {
-  environment_prefix = coalesce(var.environment_prefix, join(var.delimiter, compact([var.namespace, var.environment])))
-  stage_prefix       = coalesce(var.stage_prefix, join(var.delimiter, compact([local.environment_prefix, var.stage])))
-  module_prefix      = coalesce(var.module_prefix, join(var.delimiter, compact([local.stage_prefix, var.application, module.azure_region.location_short, var.name])))
+  location           = module.azure_region.location
+  location_short     = module.azure_region.location_short
+  environment_prefix = var.environment_prefix != "" ? var.environment_prefix : join(var.delimiter, compact([var.namespace, var.environment]))
+  stage_prefix       = var.stage_prefix != "" ? var.stage_prefix : join(var.delimiter, compact([local.environment_prefix, var.stage]))
+  # Generated names are <name_prefix>-<per-resource prefix>-<name>.
+  name_prefix   = join(var.delimiter, compact([local.stage_prefix, var.application, local.location_short]))
+  module_prefix = var.module_prefix != "" ? var.module_prefix : join(var.delimiter, compact([local.name_prefix, var.name]))
 
   business_tags = {
     namespace          = var.namespace
@@ -120,7 +117,7 @@ locals {
     stage      = var.stage
     module     = var.name
     repository = var.repository
-    region     = var.az_region
+    region     = local.location
   }
   automation_tags = {
     terraform_module = var.terraform_module
@@ -138,138 +135,81 @@ locals {
   )
 }
 
-
 # ----------------------------------------------------------------------------------------------------------------------
 # Module Variables
 # ----------------------------------------------------------------------------------------------------------------------
-variable "sku" {
-  description = "The SKU name of the the container registry. Possible values are `Classic` (which was previously `Basic`), `Basic`, `Standard` and `Premium`."
+
+variable "resource_group_name" {
   type        = string
-  default     = "Standard"
+  description = "Resource group for the registry."
 }
 
-variable "admin_enabled" {
-  description = "Whether the admin user is enabled."
-  type        = bool
-  default     = false
+variable "name_override" {
+  type        = string
+  default     = null
+  description = "Full registry name (5 to 50 lowercase letters and digits, globally unique). Overrides the generated name."
 }
 
-variable "georeplication_locations" {
-  description = <<DESC
-  A list of Azure locations where the Ccontainer Registry should be geo-replicated. Only activated on Premium SKU.
-  Supported properties are:
-    location                  = string
-    zone_redundancy_enabled   = bool
-    regional_endpoint_enabled = bool
-    tags                      = map(string)
-  or this can be a list of `string` (each element is a location)
-DESC
-  type        = any
-  default     = []
+variable "prefix" {
+  type        = string
+  default     = null
+  description = "Optional name part before `cr`."
 }
 
-variable "images_retention_enabled" {
-  description = "Specifies whether images retention is enabled (Premium only)."
-  type        = bool
-  default     = false
-}
-
-variable "images_retention_days" {
-  description = "Specifies the number of images retention days."
-  type        = number
-  default     = 90
-}
-
-variable "azure_services_bypass_allowed" {
-  description = "Whether to allow trusted Azure services to access a network restricted Container Registry."
-  type        = bool
-  default     = false
-}
-
-variable "trust_policy_enabled" {
-  description = "Specifies whether the trust policy is enabled (Premium only)."
-  type        = bool
-  default     = false
-}
-
-variable "allowed_cidrs" {
-  description = "List of CIDRs to allow on the registry."
-  default     = []
-  type        = list(string)
-}
-
-variable "allowed_subnets" {
-  description = "List of VNet/Subnet IDs to allow on the registry."
-  default     = []
-  type        = list(string)
+variable "sku" {
+  type        = string
+  default     = "Premium"
+  description = "`Basic`, `Standard` or `Premium`. Private endpoints and retention need Premium."
 }
 
 variable "public_network_access_enabled" {
-  description = "Whether the Container Registry is accessible publicly."
+  type        = bool
+  default     = false
+  description = "Public access. Off by default: pushes and pulls go through the private endpoint, so CI that pushes must run inside the network."
+}
+
+variable "trusted_services_bypass" {
   type        = bool
   default     = true
+  description = "Let trusted Azure services (for example Defender for Containers scanning) reach a private registry."
 }
 
 variable "data_endpoint_enabled" {
-  description = "Whether to enable dedicated data endpoints for this Container Registry? (Only supported on resources with the Premium SKU)."
-  default     = false
-  type        = bool
-}
-
-variable "identity_type" {
-  description = "The type of managed identity to use. Possible values are SystemAssigned, UserAssigned, or SystemAssigned, UserAssigned."
-  default     = "SystemAssigned"
-}
-
-variable "user_assigned_identity_ids" {
-  description = "List of user-assigned identity ids to be assigned. Required if identity_type is UserAssigned or SystemAssigned, UserAssigned."
-  default     = []
-  type        = list(string)
-}
-
-
-variable "quarantine_policy_enabled" {
-  description = "Specifies whether the quarantine policy is enabled (Premium only)."
   type        = bool
   default     = false
+  description = "Dedicated data endpoints (Premium)."
 }
 
-variable "export_policy_enabled" {
-  description = "Specifies whether the export policy is enabled (Premium only)."
-  type        = bool
-  default     = true
+variable "untagged_retention_days" {
+  type        = number
+  default     = 7
+  description = "Days to keep untagged manifests (Premium only)."
 }
 
-variable "zone_redundancy_enabled" {
-  description = "Specifies whether zone redundancy is enabled (Premium only)."
-  type        = bool
-  default     = false
-}
-
-variable "anonymous_pull_enabled" {
-  description = "Specifies whether anonymous pull is enabled."
-  type        = bool
-  default     = false
-}
-
-variable "logs_destinations_ids" {
-  type        = list(string)
-  default     = []
-  description = "List of destination resources IDs for logs diagnostic destination."
-}
-
-# ----------------------------------------------------------------------------------------------------------------------
-# PEP Module Variables
-# ----------------------------------------------------------------------------------------------------------------------
-variable "private_endpoints" {
-  description = "List of private endpoints to create for the Key Vault."
-  type = list(object({
-    name                 = optional(string, "pep")
-    subnet_id            = string
-    private_dns_zone_ids = optional(list(string), null)
-    subresource_name     = optional(string, "registry")
-    resource_group_name  = string
+variable "role_assignments" {
+  type = map(object({
+    principal_id         = string
+    role_definition_name = string
+    principal_type       = optional(string)
   }))
-  default = []
+  default     = {}
+  nullable    = false
+  description = "Role assignments on the registry keyed by a stable key (for example `AcrPull` for the app identity, `AcrPush` for the CI identity)."
 }
 
+variable "private_endpoint" {
+  type = object({
+    subnet_id           = string
+    private_dns_zone_id = optional(string)
+  })
+  default     = null
+  description = "Private endpoint for the `registry` sub-resource. `private_dns_zone_id` is the `privatelink.azurecr.io` zone."
+}
+
+variable "diagnostics" {
+  type = object({
+    log_analytics_workspace_id = string
+  })
+  default     = null
+  description = "Workspace for registry logs and metrics. Null skips diagnostics. An object, so the decision is known at plan time even when the workspace is created in the same apply."
+}

@@ -2,11 +2,10 @@
 # Module Standard Variables
 # ----------------------------------------------------------------------------------------------------------------------
 
-
 variable "name" {
   type        = string
   default     = "cae"
-  description = "The name of the module"
+  description = "The name of the module, used as the last part of generated resource names"
 }
 
 variable "terraform_module" {
@@ -17,14 +16,7 @@ variable "terraform_module" {
 
 variable "az_region" {
   type        = string
-  default     = ""
-  description = "The Azure region to deploy module into"
-}
-
-variable "resource_group_name" {
-  type        = string
-  default     = ""
-  description = "The name of the Azure resource group"
+  description = "The Azure region to deploy module into (any format the regions module accepts, e.g. `westus` or `West US`)"
 }
 
 variable "create" {
@@ -79,7 +71,7 @@ variable "tags" {
 
 variable "desc_prefix" {
   type        = string
-  default     = "Grvc:"
+  default     = "Gravicore:"
   description = "The prefix to add to any descriptions attached to resources"
 }
 
@@ -108,9 +100,13 @@ variable "delimiter" {
 }
 
 locals {
-  environment_prefix = coalesce(var.environment_prefix, join(var.delimiter, compact([var.namespace, var.environment])))
-  stage_prefix       = coalesce(var.stage_prefix, join(var.delimiter, compact([local.environment_prefix, var.stage])))
-  module_prefix      = coalesce(var.module_prefix, join(var.delimiter, compact([local.stage_prefix, var.application, module.azure_region.location_short, var.name])))
+  location           = module.azure_region.location
+  location_short     = module.azure_region.location_short
+  environment_prefix = var.environment_prefix != "" ? var.environment_prefix : join(var.delimiter, compact([var.namespace, var.environment]))
+  stage_prefix       = var.stage_prefix != "" ? var.stage_prefix : join(var.delimiter, compact([local.environment_prefix, var.stage]))
+  # Generated names are <name_prefix>-<per-resource prefix>-<name>.
+  name_prefix   = join(var.delimiter, compact([local.stage_prefix, var.application, local.location_short]))
+  module_prefix = var.module_prefix != "" ? var.module_prefix : join(var.delimiter, compact([local.name_prefix, var.name]))
 
   business_tags = {
     namespace          = var.namespace
@@ -121,7 +117,7 @@ locals {
     stage      = var.stage
     module     = var.name
     repository = var.repository
-    region     = var.az_region
+    region     = local.location
   }
   automation_tags = {
     terraform_module = var.terraform_module
@@ -143,82 +139,84 @@ locals {
 # Module Variables
 # ----------------------------------------------------------------------------------------------------------------------
 
-variable "log_analytics_workspace_id" {
+variable "resource_group_name" {
   type        = string
-  description = "List of destination resources IDs for logs diagnostic destination."
+  description = "Resource group for the environment."
+}
+
+variable "name_override" {
+  type        = string
+  default     = null
+  description = "Full environment name. Overrides the generated `<name prefix>-<prefix>-<name>`."
+}
+
+variable "prefix" {
+  type        = string
+  default     = null
+  description = "Optional name part between the name prefix and `cae`."
 }
 
 variable "infrastructure_subnet_id" {
   type        = string
+  description = "Subnet delegated to Microsoft.App/environments (/27 or larger)."
+}
+
+variable "infrastructure_resource_group_name" {
+  type        = string
   default     = null
-  description = "(Optional) The existing Subnet to use for the Container Apps Control Plane. Changing this forces a new resource to be created."
+  description = "Name for the platform-managed resource group. Null lets Azure name it (ME_...). Changing it re-creates the environment."
 }
 
 variable "internal_load_balancer_enabled" {
   type        = bool
   default     = true
-  description = "(Optional) Should the Container Environment operate in Internal Load Balancing Mode? Defaults to `false`. Changing this forces a new resource to be created."
+  description = "Internal only: apps get a private IP and no public endpoint."
 }
 
-variable "dns_a_record" {
+variable "zone_redundancy_enabled" {
+  type        = bool
+  default     = false
+  description = "Spread replicas across zones (region must support zones). Set at creation."
+}
+
+variable "mutual_tls_enabled" {
+  type        = bool
+  default     = false
+  description = "mTLS between apps in the environment."
+}
+
+variable "dedicated_workload_profiles" {
+  type = list(object({
+    name                  = string
+    workload_profile_type = string
+    minimum_count         = number
+    maximum_count         = number
+  }))
+  default     = []
+  nullable    = false
+  description = "Dedicated profiles (for example `{ name = \"d4\", workload_profile_type = \"D4\", minimum_count = 0, maximum_count = 2 }`). Consumption is always added."
+}
+
+variable "identity_ids" {
+  type        = list(string)
+  default     = []
+  nullable    = false
+  description = "User-assigned identities for the environment itself (for example to pull certificates from Key Vault)."
+}
+
+variable "diagnostics" {
   type = object({
-    name                = string
-    zone_name           = string
-    resource_group_name = string
-    ttl                 = optional(number, 300)
+    log_analytics_workspace_id = string
   })
   default     = null
-  description = "(Optional) The DNS record to create for the Container Apps Control Plane. Changing this forces a new resource to be created."
+  description = "Workspace for console and system logs (sent with logs_destination azure-monitor and a diagnostic setting). Null skips diagnostics. An object, so the decision is known at plan time even when the workspace is created in the same apply."
 }
 
-variable "dapr_component" {
-  type = map(object({
-    component_type = string
-    version        = string
-    ignore_errors  = optional(bool, false)
-    init_timeout   = optional(string, "5s")
-    scopes         = optional(list(string))
-    metadata = optional(set(object({
-      name        = string
-      secret_name = optional(string)
-      value       = string
-    })))
-  }))
-  default     = {}
-  description = "(Optional) The Dapr component to deploy."
-  nullable    = false
-}
-
-variable "dapr_component_secrets" {
-  type = map(list(object({
-    name  = string
-    value = string
-  })))
-  default     = {}
-  description = "(Optional) The secrets of the Dapr components. The key of the map should be aligned with the corresponding Dapr component."
-  nullable    = false
-  sensitive   = true
-}
-
-variable "env_storage" {
-  type = map(object({
-    account_name = string
-    share_name   = string
-    access_mode  = string
-  }))
-  default     = {}
-  description = "(Optional) Manages a Container App Environment Storage, writing files to this file share to make data accessible by other systems."
-  nullable    = false
-}
-
-variable "environment_storage_access_key" {
-  type        = map(string)
+variable "private_dns_zone" {
+  type = object({
+    virtual_network_ids = map(string)
+    resource_group_name = optional(string)
+  })
   default     = null
-  description = "(Optional) The Storage Account Access Key. The key of the map should be aligned with the corresponding environment storage."
-  sensitive   = true
+  description = "Create a private zone for the environment's default domain with `*` and `@` records to its static IP, linked to these VNets (keyed by stable names). Internal environments only."
 }
-
-locals {
-  dapr_component_secrets = { for k, v in var.dapr_component_secrets : k => { for i in v : i.name => i.value } }
-}
-

@@ -1,277 +1,180 @@
-
-
 # ----------------------------------------------------------------------------------------------------------------------
 # CAF resource
 # ----------------------------------------------------------------------------------------------------------------------
 
 module "azure_region" {
-  source       = "git::https://github.com/gravicore/terraform-gravicore-modules.git//azure/regions?ref=0.46.0"
+  source       = "../regions"
   azure_region = var.az_region
 }
 
-# ----------------------------------------------------------------------------------------------------------------------
-# Storage Account resource
-# ----------------------------------------------------------------------------------------------------------------------
-
-data "azurerm_client_config" "default" {}
+locals {
+  # Never truncated: cutting to 24 drops the prefix first and lets two accounts collide. Too long fails the precondition.
+  generated_name = lower(replace(join("", compact([local.name_prefix, var.prefix, var.name])), "/[^a-zA-Z0-9]/", ""))
+  st_name        = coalesce(var.name_override, local.generated_name)
+}
 
 resource "azurerm_storage_account" "default" {
-  for_each = var.storage_accounts
+  count = var.create ? 1 : 0
 
-  account_replication_type          = each.value.account_replication_type
-  account_tier                      = each.value.account_tier
-  location                          = var.az_region
-  name                              = replace(join("", [local.stage_prefix, var.application, module.azure_region.location_short, each.value.prefix, var.name]), "-", "")
+  name                              = local.st_name
+  location                          = local.location
   resource_group_name               = var.resource_group_name
-  access_tier                       = each.value.access_tier
-  account_kind                      = each.value.account_kind
-  allow_nested_items_to_be_public   = each.value.allow_nested_items_to_be_public
-  allowed_copy_scope                = each.value.allowed_copy_scope
-  cross_tenant_replication_enabled  = each.value.cross_tenant_replication_enabled
-  default_to_oauth_authentication   = each.value.default_to_oauth_authentication
-  edge_zone                         = each.value.edge_zone
-  https_traffic_only_enabled        = each.value.https_traffic_only_enabled
-  infrastructure_encryption_enabled = each.value.infrastructure_encryption_enabled
-  is_hns_enabled                    = each.value.is_hns_enabled
-  large_file_share_enabled          = each.value.large_file_share_enabled
-  min_tls_version                   = each.value.min_tls_version
-  nfsv3_enabled                     = each.value.nfsv3_enabled
-  public_network_access_enabled     = each.value.public_network_access_enabled
-  queue_encryption_key_type         = each.value.queue_encryption_key_type
-  sftp_enabled                      = each.value.sftp_enabled
-  shared_access_key_enabled         = each.value.shared_access_key_enabled
-  table_encryption_key_type         = each.value.table_encryption_key_type
-  tags                              = each.value.tags
+  account_kind                      = "StorageV2"
+  account_tier                      = var.account_tier
+  account_replication_type          = var.account_replication_type
+  access_tier                       = var.access_tier
+  is_hns_enabled                    = var.is_hns_enabled
+  public_network_access             = var.public_network_access
+  shared_access_key_enabled         = var.shared_access_key_enabled
+  default_to_oauth_authentication   = true
+  allow_nested_items_to_be_public   = false
+  cross_tenant_replication_enabled  = false
+  https_traffic_only_enabled        = true
+  min_tls_version                   = "TLS1_2"
+  infrastructure_encryption_enabled = var.infrastructure_encryption_enabled
+  tags                              = local.tags
 
-  dynamic "azure_files_authentication" {
-    for_each = each.value.azure_files_authentication == null ? [] : [
-      each.value.azure_files_authentication
-    ]
-    content {
-      directory_type = azure_files_authentication.value.directory_type
+  blob_properties {
+    versioning_enabled = var.is_hns_enabled ? false : var.blob_versioning_enabled
 
-      dynamic "active_directory" {
-        for_each = azure_files_authentication.value.active_directory == null ? [] : [
-          azure_files_authentication.value.active_directory
-        ]
-        content {
-          domain_guid         = active_directory.value.domain_guid
-          domain_name         = active_directory.value.domain_name
-          domain_sid          = active_directory.value.domain_sid
-          forest_name         = active_directory.value.forest_name
-          netbios_domain_name = active_directory.value.netbios_domain_name
-          storage_sid         = active_directory.value.storage_sid
-        }
+    delete_retention_policy {
+      days = var.blob_soft_delete_days
+    }
+
+    container_delete_retention_policy {
+      days = var.container_soft_delete_days
+    }
+  }
+
+  network_rules {
+    default_action             = "Deny"
+    bypass                     = var.network_bypass
+    ip_rules                   = var.allowed_ip_rules
+    virtual_network_subnet_ids = var.allowed_subnet_ids
+
+    dynamic "private_link_access" {
+      for_each = var.resource_access_rules
+      content {
+        endpoint_resource_id = private_link_access.value.resource_id
+        endpoint_tenant_id   = private_link_access.value.tenant_id
       }
     }
   }
 
-  dynamic "blob_properties" {
-    for_each = each.value.blob_properties == null ? [] : [each.value.blob_properties]
-    content {
-      change_feed_enabled           = blob_properties.value.change_feed_enabled
-      change_feed_retention_in_days = blob_properties.value.change_feed_retention_in_days
-      default_service_version       = blob_properties.value.default_service_version
-      last_access_time_enabled      = blob_properties.value.last_access_time_enabled
-      versioning_enabled            = blob_properties.value.versioning_enabled
-
-      dynamic "container_delete_retention_policy" {
-        for_each = blob_properties.value.container_delete_retention_policy == null ? [] : [
-          blob_properties.value.container_delete_retention_policy
-        ]
-        content {
-          days = container_delete_retention_policy.value.days
-        }
-      }
-
-      dynamic "cors_rule" {
-        for_each = blob_properties.value.cors_rule == null ? [] : blob_properties.value.cors_rule
-        content {
-          allowed_headers    = cors_rule.value.allowed_headers
-          allowed_methods    = cors_rule.value.allowed_methods
-          allowed_origins    = cors_rule.value.allowed_origins
-          exposed_headers    = cors_rule.value.exposed_headers
-          max_age_in_seconds = cors_rule.value.max_age_in_seconds
-        }
-      }
-
-      dynamic "delete_retention_policy" {
-        for_each = blob_properties.value.delete_retention_policy == null ? [] : [
-          blob_properties.value.delete_retention_policy
-        ]
-        content {
-          days = delete_retention_policy.value.days
-        }
-      }
-
-      dynamic "restore_policy" {
-        for_each = blob_properties.value.restore_policy == null ? [] : [blob_properties.value.restore_policy]
-        content {
-          days = restore_policy.value.days
-        }
-      }
-    }
-  }
-
-  dynamic "custom_domain" {
-    for_each = each.value.custom_domain == null ? [] : [each.value.custom_domain]
-    content {
-      name          = custom_domain.value.name
-      use_subdomain = custom_domain.value.use_subdomain
-    }
-  }
-
-  dynamic "identity" {
-    for_each = each.value.identity == null ? [] : [each.value.identity]
-    content {
-      type         = identity.value.type
-      identity_ids = toset(values(identity.value.identity_ids))
-    }
-  }
-
-  dynamic "immutability_policy" {
-    for_each = each.value.immutability_policy == null ? [] : [each.value.immutability_policy]
-    content {
-      allow_protected_append_writes = immutability_policy.value.allow_protected_append_writes
-      period_since_creation_in_days = immutability_policy.value.period_since_creation_in_days
-      state                         = immutability_policy.value.state
-    }
-  }
-
-  dynamic "queue_properties" {
-    for_each = each.value.queue_properties == null ? [] : [each.value.queue_properties]
-    content {
-      dynamic "cors_rule" {
-        for_each = queue_properties.value.cors_rule == null ? [] : queue_properties.value.cors_rule
-        content {
-          allowed_headers    = cors_rule.value.allowed_headers
-          allowed_methods    = cors_rule.value.allowed_methods
-          allowed_origins    = cors_rule.value.allowed_origins
-          exposed_headers    = cors_rule.value.exposed_headers
-          max_age_in_seconds = cors_rule.value.max_age_in_seconds
-        }
-      }
-      dynamic "hour_metrics" {
-        for_each = queue_properties.value.hour_metrics == null ? [] : [queue_properties.value.hour_metrics]
-        content {
-          enabled               = hour_metrics.value.enabled
-          version               = hour_metrics.value.version
-          include_apis          = hour_metrics.value.include_apis
-          retention_policy_days = hour_metrics.value.retention_policy_days
-        }
-      }
-      dynamic "logging" {
-        for_each = queue_properties.value.logging == null ? [] : [queue_properties.value.logging]
-        content {
-          delete                = logging.value.delete
-          read                  = logging.value.read
-          version               = logging.value.version
-          write                 = logging.value.write
-          retention_policy_days = logging.value.retention_policy_days
-        }
-      }
-      dynamic "minute_metrics" {
-        for_each = queue_properties.value.minute_metrics == null ? [] : [queue_properties.value.minute_metrics]
-        content {
-          enabled               = minute_metrics.value.enabled
-          version               = minute_metrics.value.version
-          include_apis          = minute_metrics.value.include_apis
-          retention_policy_days = minute_metrics.value.retention_policy_days
-        }
-      }
-    }
-  }
-
-  dynamic "routing" {
-    for_each = each.value.routing == null ? [] : [each.value.routing]
-    content {
-      choice                      = routing.value.choice
-      publish_internet_endpoints  = routing.value.publish_internet_endpoints
-      publish_microsoft_endpoints = routing.value.publish_microsoft_endpoints
-    }
-  }
-
-  dynamic "sas_policy" {
-    for_each = each.value.sas_policy == null ? [] : [each.value.sas_policy]
-    content {
-      expiration_period = sas_policy.value.expiration_period
-      expiration_action = sas_policy.value.expiration_action
-    }
-  }
-
-  dynamic "share_properties" {
-    for_each = each.value.share_properties == null ? [] : [each.value.share_properties]
-    content {
-      dynamic "cors_rule" {
-        for_each = share_properties.value.cors_rule == null ? [] : share_properties.value.cors_rule
-        content {
-          allowed_headers    = cors_rule.value.allowed_headers
-          allowed_methods    = cors_rule.value.allowed_methods
-          allowed_origins    = cors_rule.value.allowed_origins
-          exposed_headers    = cors_rule.value.exposed_headers
-          max_age_in_seconds = cors_rule.value.max_age_in_seconds
-        }
-      }
-      dynamic "retention_policy" {
-        for_each = share_properties.value.retention_policy == null ? [] : [share_properties.value.retention_policy]
-        content {
-          days = retention_policy.value.days
-        }
-      }
-      dynamic "smb" {
-        for_each = share_properties.value.smb == null ? [] : [share_properties.value.smb]
-        content {
-          authentication_types            = smb.value.authentication_types
-          channel_encryption_type         = smb.value.channel_encryption_type
-          kerberos_ticket_encryption_type = smb.value.kerberos_ticket_encryption_type
-          multichannel_enabled            = smb.value.multichannel_enabled
-          versions                        = smb.value.versions
-        }
-      }
-    }
-  }
-
-  dynamic "static_website" {
-    for_each = each.value.static_website == null ? [] : [each.value.static_website]
-    content {
-      error_404_document = static_website.value.error_404_document
-      index_document     = static_website.value.index_document
-    }
-  }
-
-  dynamic "timeouts" {
-    for_each = each.value.timeouts == null ? [] : [each.value.timeouts]
-    content {
-      create = timeouts.value.create
-      delete = timeouts.value.delete
-      read   = timeouts.value.read
-      update = timeouts.value.update
+  lifecycle {
+    precondition {
+      condition     = can(regex("^[a-z0-9]{3,24}$", local.st_name))
+      error_message = "Storage account name '${local.st_name}' must be 3 to 24 lowercase letters and digits. Set name, or shorten prefix or the naming context."
     }
   }
 }
 
+# Containers go through ARM (storage_account_id), so plan and apply never touch the blob data plane.
+resource "azurerm_storage_container" "default" {
+  for_each = var.create ? var.containers : {}
 
-module "diagnostic" {
-  for_each              = { for k, v in var.storage_accounts : k => v if var.create && length(var.logs_destinations_ids) > 0 }
-  source                = "git::https://github.com/gravicore/terraform-gravicore-modules.git//azure/diagnostic?ref=0.46.0"
-  namespace             = var.namespace
-  environment           = var.environment
-  stage                 = var.stage
-  application           = var.application
-  az_region             = var.az_region
-  target_resource_id    = azurerm_storage_account.default[each.key].id
-  logs_destinations_ids = var.logs_destinations_ids
+  name                  = coalesce(each.value.name, each.key)
+  storage_account_id    = azurerm_storage_account.default[0].id
+  container_access_type = "private"
+  metadata              = each.value.metadata
 }
 
+resource "azurerm_storage_management_policy" "default" {
+  count = var.create && length(var.management_policy_rules) > 0 ? 1 : 0
+
+  storage_account_id = azurerm_storage_account.default[0].id
+
+  dynamic "rule" {
+    for_each = var.management_policy_rules
+    content {
+      name    = rule.key
+      enabled = rule.value.enabled
+
+      filters {
+        blob_types   = rule.value.blob_types
+        prefix_match = rule.value.prefix_match
+      }
+
+      actions {
+        base_blob {
+          delete_after_days_since_creation_greater_than       = rule.value.delete_after_days_since_creation
+          delete_after_days_since_modification_greater_than   = rule.value.delete_after_days_since_modification
+          tier_to_cool_after_days_since_creation_greater_than = rule.value.tier_to_cool_after_days_since_creation
+        }
+
+        dynamic "snapshot" {
+          for_each = rule.value.delete_snapshots_after_days == null ? [] : [1]
+          content {
+            delete_after_days_since_creation_greater_than = rule.value.delete_snapshots_after_days
+          }
+        }
+
+        dynamic "version" {
+          for_each = rule.value.delete_versions_after_days == null ? [] : [1]
+          content {
+            delete_after_days_since_creation = rule.value.delete_versions_after_days
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [azurerm_storage_container.default]
+}
+
+resource "azurerm_role_assignment" "default" {
+  for_each = var.create ? var.role_assignments : {}
+
+  scope                = each.value.container_key == null ? azurerm_storage_account.default[0].id : azurerm_storage_container.default[each.value.container_key].id
+  role_definition_name = each.value.role_definition_name
+  principal_id         = each.value.principal_id
+  principal_type       = each.value.principal_type
+}
+
+module "private_endpoint" {
+  source = "../pep"
+  count  = var.create && length(var.private_endpoints) > 0 ? 1 : 0
+
+  az_region           = var.az_region
+  namespace           = var.namespace
+  environment         = var.environment
+  stage               = var.stage
+  application         = var.application
+  repository          = var.repository
+  tags                = var.tags
+  environment_prefix  = var.environment_prefix
+  stage_prefix        = var.stage_prefix
+  delimiter           = var.delimiter
+  resource_group_name = var.resource_group_name
+
+  endpoints = {
+    for sub, pe in var.private_endpoints : "${local.st_name}-${sub}" => {
+      name                 = "${local.st_name}-${sub}-pep"
+      subnet_id            = pe.subnet_id
+      resource_id          = azurerm_storage_account.default[0].id
+      subresource_names    = [sub]
+      private_dns_zone_ids = compact([pe.private_dns_zone_id])
+    }
+  }
+}
+
+# Account level: metrics only (the account has no log categories).
+module "diagnostic_account" {
+  source = "../diagnostic"
+  count  = var.create && var.diagnostics != null ? 1 : 0
+
+  target_resource_id         = azurerm_storage_account.default[0].id
+  log_analytics_workspace_id = var.diagnostics.log_analytics_workspace_id
+  log_category_groups        = []
+  log_categories             = []
+}
+
+# Blob service: read, write and delete logs plus metrics.
 module "diagnostic_blob" {
-  for_each              = { for k, v in var.storage_accounts : k => v if var.create && length(var.logs_destinations_ids) > 0 }
-  source                = "git::https://github.com/gravicore/terraform-gravicore-modules.git//azure/diagnostic?ref=0.46.0"
-  namespace             = var.namespace
-  environment           = var.environment
-  stage                 = var.stage
-  application           = var.application
-  az_region             = var.az_region
-  target_resource_id    = "${azurerm_storage_account.default[each.key].id}/blobServices/default"
-  logs_destinations_ids = var.logs_destinations_ids
-}
+  source = "../diagnostic"
+  count  = var.create && var.diagnostics != null ? 1 : 0
 
+  target_resource_id         = "${azurerm_storage_account.default[0].id}/blobServices/default"
+  setting_name               = "${local.st_name}-blob-diag"
+  log_analytics_workspace_id = var.diagnostics.log_analytics_workspace_id
+}

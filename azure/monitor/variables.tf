@@ -5,7 +5,7 @@
 variable "name" {
   type        = string
   default     = "monitor"
-  description = "The name of the module"
+  description = "The name of the module, used as the last part of generated resource names"
 }
 
 variable "terraform_module" {
@@ -16,20 +16,7 @@ variable "terraform_module" {
 
 variable "az_region" {
   type        = string
-  default     = ""
-  description = "The Azure region to deploy module into"
-}
-
-variable "scheduled_query_rules_alerts_region" {
-  type        = string
-  default     = ""
-  description = "The Azure region to deploy module into"
-}
-
-variable "resource_group_name" {
-  type        = string
-  default     = ""
-  description = "The name of the Azure resource group"
+  description = "The Azure region to deploy module into (any format the regions module accepts, e.g. `westus` or `West US`)"
 }
 
 variable "create" {
@@ -84,7 +71,7 @@ variable "tags" {
 
 variable "desc_prefix" {
   type        = string
-  default     = "Grvc:"
+  default     = "Gravicore:"
   description = "The prefix to add to any descriptions attached to resources"
 }
 
@@ -103,19 +90,23 @@ variable "stage_prefix" {
 variable "module_prefix" {
   type        = string
   default     = ""
-  description = "Concatenation of `namespace`, `environment`, `stage` and `name`"
+  description = "Concatenation of `namespace`, `environment`, `stage`, `application`, `region` and `name`"
 }
 
 variable "delimiter" {
   type        = string
   default     = "-"
-  description = "Delimiter to be used between `namespace`, `environment`, `stage`, `name`"
+  description = "Delimiter to be used between `namespace`, `environment`, `stage`, `application`, `region` and `name`"
 }
 
 locals {
-  environment_prefix = coalesce(var.environment_prefix, join(var.delimiter, compact([var.namespace, var.environment])))
-  stage_prefix       = coalesce(var.stage_prefix, join(var.delimiter, compact([local.environment_prefix, var.stage])))
-  module_prefix      = coalesce(var.module_prefix, join(var.delimiter, compact([local.stage_prefix, var.application, module.azure_region.location_short, var.name])))
+  location           = module.azure_region.location
+  location_short     = module.azure_region.location_short
+  environment_prefix = var.environment_prefix != "" ? var.environment_prefix : join(var.delimiter, compact([var.namespace, var.environment]))
+  stage_prefix       = var.stage_prefix != "" ? var.stage_prefix : join(var.delimiter, compact([local.environment_prefix, var.stage]))
+  # Generated names are <name_prefix>-<per-resource prefix>-<name>.
+  name_prefix   = join(var.delimiter, compact([local.stage_prefix, var.application, local.location_short]))
+  module_prefix = var.module_prefix != "" ? var.module_prefix : join(var.delimiter, compact([local.name_prefix, var.name]))
 
   business_tags = {
     namespace          = var.namespace
@@ -126,7 +117,7 @@ locals {
     stage      = var.stage
     module     = var.name
     repository = var.repository
-    region     = var.az_region
+    region     = local.location
   }
   automation_tags = {
     terraform_module = var.terraform_module
@@ -148,204 +139,117 @@ locals {
 # Module Variables
 # ----------------------------------------------------------------------------------------------------------------------
 
-variable "target_resource_ids" {
-  description = "The ID of the resource to monitor"
-  type        = list(string)
-  default     = []
+variable "resource_group_name" {
+  type        = string
+  description = "Resource group for action groups and alert rules."
 }
 
+variable "prefix" {
+  type        = string
+  default     = null
+  description = "Optional name part after the name prefix for every rule and action group."
+}
 
-variable "action_group" {
-  description = "Defines the action group for alerts"
+variable "action_groups" {
   type = map(object({
-    short_name = optional(string)
-    enabled    = optional(bool, true)
-    location   = optional(string, "global")
-    sms_receivers = optional(list(object({
-      name         = string
-      country_code = string
-      phone_number = string
-    })), [])
-    voice_receivers = optional(list(object({
-      name         = string
-      country_code = string
-      phone_number = string
-    })), [])
-    email_receivers = optional(list(object({
-      name                    = string
-      email_address           = string
-      use_common_alert_schema = optional(bool, true)
-    })), [])
+    name                   = optional(string)
+    short_name             = string
+    email_receivers        = optional(map(string), {})
+    webhook_receiver_names = optional(list(string), [])
   }))
-  default = {}
+  default     = {}
+  nullable    = false
+  description = <<EOT
+Action groups keyed by a stable key (for example `sev1`, `sev2`). Alerts refer to them by key.
+- `email_receivers`: receiver name to address (a Teams channel email address works for channel posts).
+- `webhook_receiver_names`: receiver names whose URIs are in `webhook_receiver_uris` (for example a Teams Workflows "post to channel" trigger; Office 365 connectors are retired).
+EOT
 }
 
+variable "webhook_receiver_uris" {
+  type        = map(string)
+  default     = {}
+  nullable    = false
+  sensitive   = true
+  description = "Webhook URIs keyed `<action group key>/<receiver name>`. Sensitive: these URLs carry signatures. Pass them from a secret store, not from code."
+}
+
+variable "external_action_group_ids" {
+  type        = map(string)
+  default     = {}
+  nullable    = false
+  description = "Existing action groups, keyed for use in `action_group_keys`."
+}
 
 variable "metric_alerts" {
-  description = "Map of metric Alerts"
   type = map(object({
-    action_group_key         = optional(string)
-    action_group_id          = optional(string)
-    description              = optional(string, null)
-    resource_group_name      = optional(string)
-    scopes                   = optional(list(string), [])
-    enabled                  = optional(bool, true)
-    auto_mitigate            = optional(bool, true)
-    severity                 = optional(number, 3)
-    frequency                = optional(string, "PT5M")
-    window_size              = optional(string, "PT5M")
-    target_resource_type     = optional(string, null)
-    target_resource_location = optional(string, null)
-    criteria = optional(list(object({
-      metric_namespace       = string
-      metric_name            = string
-      aggregation            = string
-      operator               = string
-      threshold              = number
-      skip_metric_validation = optional(bool, false)
-      dimension = optional(list(object({
-        name     = string
-        operator = optional(string, "Include")
-        values   = list(string)
-      })), [])
-    })), [])
-    dynamic_criteria = optional(list(object({
-      metric_namespace         = string
-      metric_name              = string
-      aggregation              = string
-      operator                 = string
-      alert_sensitivity        = optional(string, "Medium")
-      evaluation_total_count   = optional(number, 4)
-      evaluation_failure_count = optional(number, 4)
-      ignore_data_before       = optional(string)
-      skip_metric_validation   = optional(bool, false)
-      dimension = optional(list(object({
-        name     = string
-        operator = optional(string, "Include")
-        values   = list(string)
-      })), [])
-    })), [])
-    application_insights_web_test_location_availability_criteria = optional(object({
-      web_test_id           = string
-      component_id          = string
-      failed_location_count = number
-    }), null)
+    scopes               = list(string)
+    description          = optional(string)
+    severity             = optional(number, 2)
+    frequency            = optional(string, "PT5M")
+    window_size          = optional(string, "PT15M")
+    auto_mitigate        = optional(bool, true)
+    target_resource_type = optional(string)
+    criteria = list(object({
+      metric_namespace = string
+      metric_name      = string
+      aggregation      = string
+      operator         = string
+      threshold        = number
+      dimensions       = optional(map(list(string)), {})
+    }))
+    action_group_keys = list(string)
   }))
-
-  default = {}
-
-  validation {
-    condition = alltrue([
-      for key, value in var.metric_alerts : value.action_group_id != null || value.action_group_key != null
-    ])
-    error_message = "Each metric alert must have either an action_group_id or an action_group_key defined."
-  }
+  default     = {}
+  nullable    = false
+  description = "Metric alerts keyed by a short name (for example `psql-cpu`). Set `target_resource_type` for one rule over several resources of a type."
 }
 
+variable "log_alerts" {
+  type = map(object({
+    scopes                  = list(string)
+    query                   = string
+    display_name            = optional(string)
+    description             = optional(string)
+    severity                = optional(number, 2)
+    evaluation_frequency    = optional(string, "PT5M")
+    window_duration         = optional(string, "PT15M")
+    time_aggregation_method = optional(string, "Count")
+    metric_measure_column   = optional(string)
+    operator                = optional(string, "GreaterThan")
+    threshold               = optional(number, 0)
+    auto_mitigation_enabled = optional(bool, true)
+    skip_query_validation   = optional(bool, false)
+    action_group_keys       = list(string)
+  }))
+  default     = {}
+  nullable    = false
+  description = "Log query alerts keyed by a short name (for example `dag-failed`). Default: fire when the query returns any rows in the last 15 minutes, checked every 5."
+}
 
 variable "activity_log_alerts" {
-  description = "Map of Activity log Alerts."
   type = map(object({
-    description         = optional(string)
-    resource_group_name = optional(string)
-    action_group_key    = optional(string)
-    action_group_id     = optional(string)
-    scopes              = list(string)
-    criteria = object({
-      operation_name = optional(string)
-      category       = optional(string, "Recommendation")
-      level          = optional(string, "Error")
-      status         = optional(string)
-
-      resource_provider = optional(string)
-      resource_type     = optional(string)
-      resource_group    = optional(string)
-      resource_id       = optional(string)
-    })
+    scopes             = list(string)
+    category           = string
+    description        = optional(string)
+    operation_name     = optional(string)
+    resource_providers = optional(list(string))
+    resource_ids       = optional(list(string))
+    levels             = optional(list(string))
+    statuses           = optional(list(string))
     service_health = optional(object({
-      events    = optional(string, "Incident")
-      locations = optional(string, "Global")
-      services  = optional(string)
+      events    = optional(list(string))
+      locations = optional(list(string))
+      services  = optional(list(string))
     }))
-  }))
-  default = {}
-
-  validation {
-    condition = alltrue([
-      for key, value in var.activity_log_alerts : value.action_group_id != null || value.action_group_key != null
-    ])
-    error_message = "Each metric alert must have either an action_group_id or an action_group_key defined."
-  }
-}
-
-
-variable "portal_dashboards" {
-  type = map(object({
-    file_path = string
-    file_vars = map(string)
-  }))
-  default = {}
-}
-
-variable "application_insights_workbooks" {
-  type = map(object({
-    uuid        = string
-    source_id   = optional(string, "azure monitor")
-    category    = optional(string, "workbook")
-    description = optional(string)
-    file_path   = string
-    file_vars   = map(string)
-  }))
-  default = {}
-}
-
-variable "scheduled_query_rules_alerts" {
-  description = "Map of Scheduled Query Rules Alerts"
-  type = map(object({
-    scheduled_query_rules_alerts_region = string
-    action_group_key                    = optional(string)
-    action_group_id                     = optional(string)
-    description                         = optional(string, null)
-    resource_group_name                 = optional(string)
-    enabled                             = optional(bool, true)
-    severity                            = optional(number, 2)
-    evaluation_frequency                = optional(string, "PT5M")
-    window_duration                     = optional(string, "PT5M")
-    scopes                              = list(string)
-    auto_mitigation_enabled             = optional(bool, true)
-    workspace_alerts_storage_enabled    = optional(bool, false)
-    display_name                        = optional(string, "")
-    query_time_range_override           = optional(string, "PT1H")
-    skip_query_validation               = optional(bool, false)
-    mute_actions_after_alert_duration   = optional(string, "PT1H")
-    target_resource_types               = optional(list(string), [])
-    criteria = object({
-      query                   = string
-      time_aggregation_method = string
-      threshold               = number
-      operator                = string
-      resource_id_column      = optional(string)
-      metric_measure_column   = optional(string)
-      dimension = optional(list(object({
-        name     = string
-        operator = optional(string, "Include")
-        values   = list(string)
-      })), [])
-      failing_periods = optional(object({
-        minimum_failing_periods_to_trigger_alert = number
-        number_of_evaluation_periods             = number
-      }))
-    })
-    action = optional(object({
-      action_groups     = optional(list(string))
-      action_group_key  = optional(string)
-      custom_properties = optional(map(string))
-    }), {})
-    identity = optional(object({
-      type         = string
-      identity_ids = optional(list(string), [])
+    resource_health = optional(object({
+      current  = optional(list(string))
+      previous = optional(list(string))
+      reason   = optional(list(string))
     }))
+    action_group_keys = list(string)
   }))
-  default = {}
+  default     = {}
+  nullable    = false
+  description = "Activity log alerts keyed by a short name. `category` is for example `ServiceHealth`, `ResourceHealth` or `Administrative`. Always created in location `global`."
 }
-

@@ -1,12 +1,14 @@
 output "container_registry_id" {
-  value = concat(azurerm_container_registry.default[*].id, [""])[0]
+  description = "Registry ID."
+  value       = try(azurerm_container_registry.default[0].id, null)
 }
 
-output "private_endpoint_fqdn" {
-  value = concat(module.private_endpoint[*].private_endpoint_fqdn, [""])[0]
+output "container_registry_name" {
+  description = "Registry name."
+  value       = try(azurerm_container_registry.default[0].name, null)
 }
 
-output "container_registry_public_fqdn" {
-  value = concat(azurerm_container_registry.default[*].login_server, [""])[0]
+output "container_registry_login_server" {
+  description = "Registry login server."
+  value       = try(azurerm_container_registry.default[0].login_server, null)
 }
-

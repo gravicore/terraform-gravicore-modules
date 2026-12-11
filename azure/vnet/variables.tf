@@ -1,10 +1,11 @@
 # ----------------------------------------------------------------------------------------------------------------------
 # Module Standard Variables
 # ----------------------------------------------------------------------------------------------------------------------
+
 variable "name" {
   type        = string
   default     = "vnet"
-  description = "The name of the module"
+  description = "The name of the module, used as the last part of generated resource names"
 }
 
 variable "terraform_module" {
@@ -15,14 +16,7 @@ variable "terraform_module" {
 
 variable "az_region" {
   type        = string
-  default     = ""
-  description = "The Azure region to deploy module into"
-}
-
-variable "resource_group_name" {
-  type        = string
-  default     = ""
-  description = "The name of the Azure resource group"
+  description = "The Azure region to deploy module into (any format the regions module accepts, e.g. `westus` or `West US`)"
 }
 
 variable "create" {
@@ -106,9 +100,13 @@ variable "delimiter" {
 }
 
 locals {
-  environment_prefix = coalesce(var.environment_prefix, join(var.delimiter, compact([var.namespace, var.environment])))
-  stage_prefix       = coalesce(var.stage_prefix, join(var.delimiter, compact([local.environment_prefix, var.stage])))
-  module_prefix      = coalesce(var.module_prefix, join(var.delimiter, compact([local.stage_prefix, var.application, module.azure_region.location_short, var.name])))
+  location           = module.azure_region.location
+  location_short     = module.azure_region.location_short
+  environment_prefix = var.environment_prefix != "" ? var.environment_prefix : join(var.delimiter, compact([var.namespace, var.environment]))
+  stage_prefix       = var.stage_prefix != "" ? var.stage_prefix : join(var.delimiter, compact([local.environment_prefix, var.stage]))
+  # Generated names are <name_prefix>-<per-resource prefix>-<name>.
+  name_prefix   = join(var.delimiter, compact([local.stage_prefix, var.application, local.location_short]))
+  module_prefix = var.module_prefix != "" ? var.module_prefix : join(var.delimiter, compact([local.name_prefix, var.name]))
 
   business_tags = {
     namespace          = var.namespace
@@ -119,7 +117,7 @@ locals {
     stage      = var.stage
     module     = var.name
     repository = var.repository
-    region     = var.az_region
+    region     = local.location
   }
   automation_tags = {
     terraform_module = var.terraform_module
@@ -141,133 +139,119 @@ locals {
 # Module Variables
 # ----------------------------------------------------------------------------------------------------------------------
 
-variable "virtual_networks" {
-  type = map(object({
-    vnet_cidr_block = string
-    prefix          = optional(string)
-    ddos_protection_plan = optional(object({
-      id     = string
-      enable = bool
-    }))
-    bgp_community           = optional(string)
-    dns_servers             = optional(list(string))
-    edge_zone               = optional(string)
-    flow_timeout_in_minutes = optional(number)
-  }))
-  default     = null
-  description = "The virtual network information to be created"
-
+variable "resource_group_name" {
+  type        = string
+  description = "Resource group for the VNet, subnets and NSGs."
 }
-# ----------------------------------------------------------------------------------------------------------------------
-# Subnet Variables
-# ----------------------------------------------------------------------------------------------------------------------
+
+variable "name_override" {
+  type        = string
+  default     = null
+  description = "Full VNet name. Overrides the generated `<name prefix>-<prefix>-<name>`."
+}
+
+variable "prefix" {
+  type        = string
+  default     = null
+  description = "Optional name part between the name prefix and `vnet`."
+}
+
+variable "address_space" {
+  type        = list(string)
+  description = "VNet address space (CIDRs)."
+}
+
+variable "dns_servers" {
+  type        = list(string)
+  default     = []
+  nullable    = false
+  description = "Custom DNS servers. Empty uses Azure DNS."
+}
+
 variable "subnets" {
   type = map(object({
-    vnet_prefix       = string
-    prefix            = optional(string)
-    address_newbits   = number
-    address_netnum    = number
-    service_endpoints = optional(list(string))
-    delegation = optional(object({
-      name = optional(string)
-      service_delegation = optional(object({
-        name    = optional(string)
-        actions = optional(list(string))
-      }), null)
-    }), null)
-    private_link_service_network_policies_enabled = optional(bool, true)
+    name                                          = optional(string)
+    address_prefixes                              = list(string)
+    service_endpoints                             = optional(list(string), [])
+    default_outbound_access_enabled               = optional(bool, false)
     private_endpoint_network_policies             = optional(string, "Disabled")
-    nsg_rules = optional(object({
-      deny_all_inbound                  = optional(bool, false)
-      http_inbound_allowed              = optional(bool, false)
-      https_inbound_allowed             = optional(bool, false)
-      ssh_inbound_allowed               = optional(bool, false)
-      rdp_inbound_allowed               = optional(bool, false)
-      winrm_inbound_allowed             = optional(bool, false)
-      application_gateway_rules_enabled = optional(bool, false)
-      load_balancer_rules_enabled       = optional(bool, false)
-      nfs_inbound_allowed               = optional(bool, false)
-      cifs_inbound_allowed              = optional(bool, false)
-      psql_inbound_allowed              = optional(bool, false)
-      allowed_http_source               = optional(string)
-      allowed_http_sources              = optional(list(string))
-      allowed_https_source              = optional(string)
-      allowed_https_sources             = optional(list(string))
-      allowed_ssh_source                = optional(string)
-      allowed_ssh_sources               = optional(list(string))
-      allowed_rdp_source                = optional(string)
-      allowed_rdp_sources               = optional(list(string))
-      allowed_winrm_source              = optional(string)
-      allowed_winrm_sources             = optional(list(string))
-      allowed_nfs_source                = optional(string)
-      allowed_nfs_sources               = optional(list(string))
-      allowed_cifs_source               = optional(string)
-      allowed_cifs_sources              = optional(list(string))
-      allowed_psql_source               = optional(string)
-      allowed_psql_sources              = optional(list(string))
-      custom_security_rules = optional(list(object({
-        name                         = optional(string)
-        access                       = optional(string)
-        direction                    = optional(string)
-        priority                     = optional(number)
-        protocol                     = optional(string)
-        source_port_range            = optional(string)
-        destination_port_range       = optional(string)
-        source_address_prefix        = optional(string)
-        destination_address_prefix   = optional(string)
-        source_address_prefixes      = optional(list(string))
-        destination_address_prefixes = optional(list(string))
+    private_link_service_network_policies_enabled = optional(bool, true)
+    delegation = optional(object({
+      name    = optional(string)
+      service = string
+      actions = optional(list(string))
+    }))
+    nsg = optional(object({
+      rules = optional(list(object({
+        name                         = string
+        priority                     = number
+        direction                    = string
+        access                       = string
+        protocol                     = string
+        destination_port_ranges      = list(string)
+        source_address_prefixes      = list(string)
+        destination_address_prefixes = optional(list(string), ["*"])
+        description                  = optional(string)
       })), [])
-    }), null)
+    }))
   }))
+  default     = {}
+  nullable    = false
+  description = <<EOT
+Subnets keyed by a short role name (for example `cae`, `psql`, `pep`). Name defaults to `<vnet name>-<key>-snet`.
+- `delegation.service`: for example `Microsoft.App/environments` or `Microsoft.DBforPostgreSQL/flexibleServers`.
+- `default_outbound_access_enabled`: false by default; use a NAT gateway for egress.
+- `nsg`: set (even to `{}`) to create an NSG for the subnet with these rules on top of the Azure defaults.
+  Address and port lists take one value or several. A single value may be a service tag (`VirtualNetwork`, `AzureLoadBalancer`, `Internet`, `Storage.WestUS`, ...) or `*`; a list of two or more must be CIDRs/IPs (ports: numbers or ranges), because Azure rejects tags and `*` in the plural fields.
+EOT
+
+  validation {
+    condition = alltrue(flatten([
+      for s in values(var.subnets) : [
+        for r in try(s.nsg.rules, []) : [
+          for l in [r.source_address_prefixes, r.destination_address_prefixes, r.destination_port_ranges] :
+          length(l) > 0 && (length(l) == 1 || alltrue([for v in l : can(regex("^[0-9./:a-fA-F-]+$", v)) && v != "*"]))
+        ]
+      ]
+    ]))
+    error_message = "NSG rules: address and port lists need at least one value, and a list of two or more can't contain service tags or \"*\" (use one rule per tag)."
+  }
+
+  validation {
+    condition     = alltrue([for s in values(var.subnets) : contains(["Disabled", "Enabled", "NetworkSecurityGroupEnabled", "RouteTableEnabled"], s.private_endpoint_network_policies)])
+    error_message = "private_endpoint_network_policies must be Disabled, Enabled, NetworkSecurityGroupEnabled or RouteTableEnabled."
+  }
+}
+
+variable "nat_gateway_id" {
+  type        = string
   default     = null
-  description = "The subnet information to be created in this VNET"
+  description = "NAT gateway to associate with the subnets in `nat_gateway_subnet_keys`."
 }
 
-
-
-locals {
-  subnets_map = { for key, subnet in var.subnets : key => {
-    vnet_prefix                                   = subnet.vnet_prefix
-    prefix                                        = subnet.prefix
-    address_newbits                               = subnet.address_newbits
-    address_netnum                                = subnet.address_netnum
-    service_endpoints                             = subnet.service_endpoints
-    delegation                                    = subnet.delegation
-    private_link_service_network_policies_enabled = subnet.private_link_service_network_policies_enabled
-    private_endpoint_network_policies             = subnet.private_endpoint_network_policies
-    nsg_rules = try(subnet.nsg_rules, {
-      deny_all_inbound                  = false
-      http_inbound_allowed              = false
-      https_inbound_allowed             = false
-      ssh_inbound_allowed               = false
-      rdp_inbound_allowed               = false
-      winrm_inbound_allowed             = false
-      application_gateway_rules_enabled = false
-      load_balancer_rules_enabled       = false
-      nfs_inbound_allowed               = false
-      cifs_inbound_allowed              = false
-      allowed_http_source               = null
-      allowed_http_sources              = null
-      allowed_https_source              = null
-      allowed_https_sources             = null
-      allowed_ssh_source                = null
-      allowed_ssh_sources               = null
-      allowed_rdp_source                = null
-      allowed_rdp_sources               = null
-      allowed_winrm_source              = null
-      allowed_winrm_sources             = null
-      allowed_nfs_source                = null
-      allowed_nfs_sources               = null
-      allowed_cifs_source               = null
-      allowed_cifs_sources              = null
-      allowed_psql_source               = null
-      allowed_psql_sources              = null
-      custom_security_rules             = []
-    })
-  } }
-
-  subnets_with_nsg_rules = { for key, value in local.subnets_map : key => value if value.nsg_rules != null }
-
+variable "nat_gateway_subnet_keys" {
+  type        = list(string)
+  default     = []
+  nullable    = false
+  description = "Subnet keys that egress through `nat_gateway_id`."
 }
 
+variable "peerings" {
+  type = map(object({
+    name                      = optional(string)
+    remote_virtual_network_id = string
+    allow_forwarded_traffic   = optional(bool, true)
+    use_remote_gateways       = optional(bool, false)
+  }))
+  default     = {}
+  nullable    = false
+  description = "Peerings from this VNet to remote VNets (local side only)."
+}
+
+variable "diagnostics" {
+  type = object({
+    log_analytics_workspace_id = string
+  })
+  default     = null
+  description = "Workspace for VNet diagnostics. Null skips diagnostics. An object, so the decision is known at plan time even when the workspace is created in the same apply."
+}
