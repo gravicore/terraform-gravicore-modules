@@ -42,7 +42,7 @@ run "private_write_only_password" {
 run "restore_omits_admin" {
   command = plan
   variables {
-    name                   = "ex-data-dev-wus-psql-restored"
+    name_override          = "ex-data-dev-wus-psql-restored"
     administrator_password = null
     restore = {
       source_server_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DBforPostgreSQL/flexibleServers/old"

@@ -1,12 +1,17 @@
-locals {
-  module_name = "pep"
+# ----------------------------------------------------------------------------------------------------------------------
+# CAF resource
+# ----------------------------------------------------------------------------------------------------------------------
+
+module "azure_region" {
+  source       = "../regions"
+  azure_region = var.az_region
 }
 
 resource "azurerm_private_endpoint" "default" {
   for_each = var.create ? var.endpoints : {}
 
-  name                          = coalesce(each.value.name, join(var.delimiter, compact([local.name_prefix, each.key, "pep"])))
-  custom_network_interface_name = "${coalesce(each.value.name, join(var.delimiter, compact([local.name_prefix, each.key, "pep"])))}-nic"
+  name                          = coalesce(each.value.name, join(var.delimiter, compact([local.name_prefix, each.key, var.name])))
+  custom_network_interface_name = "${coalesce(each.value.name, join(var.delimiter, compact([local.name_prefix, each.key, var.name])))}-nic"
   location                      = local.location
   resource_group_name           = var.resource_group_name
   subnet_id                     = each.value.subnet_id

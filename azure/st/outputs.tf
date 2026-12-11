@@ -1,9 +1,9 @@
-output "id" {
+output "storage_account_id" {
   description = "Storage account ID."
   value       = try(azurerm_storage_account.default[0].id, null)
 }
 
-output "name" {
+output "storage_account_name" {
   description = "Storage account name."
   value       = try(azurerm_storage_account.default[0].name, null)
 }
@@ -18,12 +18,12 @@ output "primary_dfs_endpoint" {
   value       = try(azurerm_storage_account.default[0].primary_dfs_endpoint, null)
 }
 
-output "container_ids" {
+output "storage_container_ids" {
   description = "Container resource IDs by key."
   value       = { for k, v in azurerm_storage_container.default : k => v.id }
 }
 
-output "container_names" {
+output "storage_container_names" {
   description = "Container names by key."
   value       = { for k, v in azurerm_storage_container.default : k => v.name }
 }

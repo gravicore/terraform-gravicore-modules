@@ -1,11 +1,16 @@
-locals {
-  module_name = "rg"
+# ----------------------------------------------------------------------------------------------------------------------
+# CAF resource
+# ----------------------------------------------------------------------------------------------------------------------
+
+module "azure_region" {
+  source       = "../regions"
+  azure_region = var.az_region
 }
 
 resource "azurerm_resource_group" "default" {
   for_each = var.create ? var.resource_groups : {}
 
-  name     = coalesce(each.value.name, join(var.delimiter, compact([local.name_prefix, each.value.prefix, "rg"])))
+  name     = coalesce(each.value.name, join(var.delimiter, compact([local.name_prefix, each.value.prefix, var.name])))
   location = local.location
   tags     = merge(local.tags, each.value.tags)
 }

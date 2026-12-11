@@ -1,5 +1,13 @@
+# ----------------------------------------------------------------------------------------------------------------------
+# CAF resource
+# ----------------------------------------------------------------------------------------------------------------------
+
+module "azure_region" {
+  source       = "../regions"
+  azure_region = var.az_region
+}
+
 locals {
-  module_name = "monitor"
 
   alert_prefix = join(var.delimiter, compact([local.name_prefix, var.prefix]))
 

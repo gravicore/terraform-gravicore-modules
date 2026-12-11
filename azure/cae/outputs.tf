@@ -1,14 +1,14 @@
-output "id" {
+output "container_app_environment_id" {
   description = "Environment ID."
   value       = try(azurerm_container_app_environment.default[0].id, null)
 }
 
-output "name" {
+output "container_app_environment_name" {
   description = "Environment name."
   value       = try(azurerm_container_app_environment.default[0].name, null)
 }
 
-output "default_domain" {
+output "container_app_environment_default_domain" {
   description = "Default domain; apps are `<app>.<default_domain>`."
   value       = try(azurerm_container_app_environment.default[0].default_domain, null)
 }

@@ -1,9 +1,9 @@
-output "id" {
+output "vnet_id" {
   description = "VNet ID."
   value       = try(azurerm_virtual_network.default[0].id, null)
 }
 
-output "name" {
+output "vnet_name" {
   description = "VNet name."
   value       = try(azurerm_virtual_network.default[0].name, null)
 }
@@ -18,7 +18,7 @@ output "subnet_names" {
   value       = { for k, v in azurerm_subnet.default : k => v.name }
 }
 
-output "nsg_ids" {
+output "network_security_group_ids" {
   description = "NSG IDs by subnet key."
   value       = { for k, v in azurerm_network_security_group.default : k => v.id }
 }

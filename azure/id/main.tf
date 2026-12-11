@@ -1,5 +1,13 @@
+# ----------------------------------------------------------------------------------------------------------------------
+# CAF resource
+# ----------------------------------------------------------------------------------------------------------------------
+
+module "azure_region" {
+  source       = "../regions"
+  azure_region = var.az_region
+}
+
 locals {
-  module_name = "id"
 
   role_assignments = merge([
     for ik, i in var.identities : {
@@ -17,7 +25,7 @@ locals {
 resource "azurerm_user_assigned_identity" "default" {
   for_each = var.create ? var.identities : {}
 
-  name                = coalesce(each.value.name, join(var.delimiter, compact([local.name_prefix, each.key, "id"])))
+  name                = coalesce(each.value.name, join(var.delimiter, compact([local.name_prefix, each.key, var.name])))
   location            = local.location
   resource_group_name = var.resource_group_name
   tags                = local.tags

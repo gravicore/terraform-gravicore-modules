@@ -1,11 +1,20 @@
+# ----------------------------------------------------------------------------------------------------------------------
+# CAF resource
+# ----------------------------------------------------------------------------------------------------------------------
+
+module "azure_region" {
+  source       = "../regions"
+  azure_region = var.az_region
+}
+
 locals {
-  module_name = "ca"
+  app_full_name = coalesce(var.name_override, join(var.delimiter, compact([local.name_prefix, var.app_name, var.name])))
 }
 
 resource "azurerm_container_app" "default" {
   count = var.create ? 1 : 0
 
-  name                         = var.name
+  name                         = local.app_full_name
   container_app_environment_id = var.container_app_environment_id
   resource_group_name          = var.resource_group_name
   revision_mode                = "Single"
@@ -164,8 +173,8 @@ resource "azurerm_container_app" "default" {
 
   lifecycle {
     precondition {
-      condition     = can(regex("^[a-z][a-z0-9-]{0,30}[a-z0-9]$", var.name)) && !strcontains(var.name, "--")
-      error_message = "Container app name '${var.name}' must be 2 to 32 lowercase letters, digits and single hyphens, starting with a letter."
+      condition     = can(regex("^[a-z][a-z0-9-]{0,30}[a-z0-9]$", local.app_full_name)) && !strcontains(local.app_full_name, "--")
+      error_message = "Container app name '${local.app_full_name}' must be 2 to 32 lowercase letters, digits and single hyphens, starting with a letter. Set name_override to a shorter name."
     }
     precondition {
       condition = alltrue(flatten([

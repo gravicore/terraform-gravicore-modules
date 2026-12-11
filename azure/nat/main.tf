@@ -1,7 +1,15 @@
+# ----------------------------------------------------------------------------------------------------------------------
+# CAF resource
+# ----------------------------------------------------------------------------------------------------------------------
+
+module "azure_region" {
+  source       = "../regions"
+  azure_region = var.az_region
+}
+
 locals {
-  module_name = "nat"
-  nat_name    = coalesce(var.name, join(var.delimiter, compact([local.name_prefix, var.prefix, "nat"])))
-  create_pip  = var.create && var.existing_public_ip_id == null
+  nat_name   = coalesce(var.name_override, join(var.delimiter, compact([local.name_prefix, var.prefix, var.name])))
+  create_pip = var.create && var.existing_public_ip_id == null
 }
 
 resource "azurerm_public_ip" "default" {

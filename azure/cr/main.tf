@@ -1,7 +1,16 @@
+# ----------------------------------------------------------------------------------------------------------------------
+# CAF resource
+# ----------------------------------------------------------------------------------------------------------------------
+
+module "azure_region" {
+  source       = "../regions"
+  azure_region = var.az_region
+}
+
 locals {
-  module_name    = "cr"
-  generated_name = substr(lower(replace(join("", compact([local.name_prefix, var.prefix, "cr"])), "/[^a-zA-Z0-9]/", "")), 0, 50)
-  cr_name        = coalesce(var.name, local.generated_name)
+  # Never truncated, so two registries can't collide silently. Too long fails the precondition.
+  generated_name = lower(replace(join("", compact([local.name_prefix, var.prefix, var.name])), "/[^a-zA-Z0-9]/", ""))
+  cr_name        = coalesce(var.name_override, local.generated_name)
 }
 
 resource "azurerm_container_registry" "default" {
@@ -23,7 +32,7 @@ resource "azurerm_container_registry" "default" {
   lifecycle {
     precondition {
       condition     = can(regex("^[a-z0-9]{5,50}$", local.cr_name))
-      error_message = "Registry name '${local.cr_name}' must be 5 to 50 lowercase letters and digits."
+      error_message = "Registry name '${local.cr_name}' must be 5 to 50 lowercase letters and digits. Set name, or shorten prefix or the naming context."
     }
     precondition {
       condition     = var.public_network_access_enabled || var.sku == "Premium"

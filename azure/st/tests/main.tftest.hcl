@@ -49,7 +49,16 @@ run "adls_private_defaults" {
 run "bad_name" {
   command = plan
   variables {
-    name = "Not-Valid"
+    name_override = "Not-Valid"
+  }
+  expect_failures = [azurerm_storage_account.default[0]]
+}
+
+run "long_generated_name_fails_instead_of_truncating" {
+  command = plan
+  variables {
+    application = "payments"
+    prefix      = "logs"
   }
   expect_failures = [azurerm_storage_account.default[0]]
 }

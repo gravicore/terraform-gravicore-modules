@@ -1,7 +1,15 @@
+# ----------------------------------------------------------------------------------------------------------------------
+# CAF resource
+# ----------------------------------------------------------------------------------------------------------------------
+
+module "azure_region" {
+  source       = "../regions"
+  azure_region = var.az_region
+}
+
 locals {
-  module_name = "psql"
-  psql_name   = coalesce(var.name, join(var.delimiter, compact([local.name_prefix, var.prefix, "psql"])))
-  is_restore  = var.restore != null
+  psql_name  = coalesce(var.name_override, join(var.delimiter, compact([local.name_prefix, var.prefix, var.name])))
+  is_restore = var.restore != null
 }
 
 data "azurerm_client_config" "current" {}
@@ -49,8 +57,10 @@ resource "azurerm_postgresql_flexible_server" "default" {
   }
 
   lifecycle {
-    # Azure picks a zone when none is given and may move it on failover.
-    ignore_changes = [zone]
+    # zone: Azure picks one when none is given and may move it on failover.
+    # Restore inputs are create-only (source_server_id and point_in_time_restore_time_in_utc are ForceNew in azurerm 5.x),
+    # so removing the restore block later must not replace the server.
+    ignore_changes = [zone, create_mode, source_server_id, point_in_time_restore_time_in_utc]
 
     precondition {
       condition     = can(regex("\\.postgres\\.database\\.azure\\.com$", var.private_dns_zone_id))

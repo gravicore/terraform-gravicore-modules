@@ -5,7 +5,7 @@ variables {
   namespace                    = "ex"
   stage                        = "dev"
   resource_group_name          = "rg-example"
-  name                         = "db-migrate"
+  app_name                     = "migrate"
   container_app_environment_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.App/managedEnvironments/cae"
   identity_ids                 = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/app"]
   containers                   = [{ name = "migrate", image = "example.azurecr.io/app:1", cpu = 0.5, memory = "1Gi", args = ["db", "migrate"] }]

@@ -1,6 +1,14 @@
+# ----------------------------------------------------------------------------------------------------------------------
+# CAF resource
+# ----------------------------------------------------------------------------------------------------------------------
+
+module "azure_region" {
+  source       = "../regions"
+  azure_region = var.az_region
+}
+
 locals {
-  module_name = "cae"
-  cae_name    = coalesce(var.name, join(var.delimiter, compact([local.name_prefix, var.prefix, "cae"])))
+  cae_name = coalesce(var.name_override, join(var.delimiter, compact([local.name_prefix, var.prefix, var.name])))
 
   # The Consumption profile is always present; its name must be exactly "Consumption".
   workload_profiles = concat(

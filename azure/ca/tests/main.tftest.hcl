@@ -5,7 +5,7 @@ variables {
   namespace                    = "ex"
   stage                        = "dev"
   resource_group_name          = "rg-example"
-  name                         = "web-api"
+  app_name                     = "api"
   container_app_environment_id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.App/managedEnvironments/cae"
   identity_ids                 = ["/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/app"]
   registry = {
@@ -62,7 +62,7 @@ run "unknown_secret_reference" {
 run "name_too_long" {
   command = plan
   variables {
-    name = "this-name-is-much-too-long-for-container-apps"
+    name_override = "this-name-is-much-too-long-for-container-apps"
   }
   expect_failures = [azurerm_container_app.default[0]]
 }

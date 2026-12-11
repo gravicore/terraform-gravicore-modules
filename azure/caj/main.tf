@@ -1,11 +1,20 @@
+# ----------------------------------------------------------------------------------------------------------------------
+# CAF resource
+# ----------------------------------------------------------------------------------------------------------------------
+
+module "azure_region" {
+  source       = "../regions"
+  azure_region = var.az_region
+}
+
 locals {
-  module_name = "caj"
+  app_full_name = coalesce(var.name_override, join(var.delimiter, compact([local.name_prefix, var.app_name, var.name])))
 }
 
 resource "azurerm_container_app_job" "default" {
   count = var.create ? 1 : 0
 
-  name                         = var.name
+  name                         = local.app_full_name
   location                     = local.location
   container_app_environment_id = var.container_app_environment_id
   resource_group_name          = var.resource_group_name
@@ -116,8 +125,8 @@ resource "azurerm_container_app_job" "default" {
 
   lifecycle {
     precondition {
-      condition     = can(regex("^[a-z][a-z0-9-]{0,30}[a-z0-9]$", var.name)) && !strcontains(var.name, "--")
-      error_message = "Job name '${var.name}' must be 2 to 32 lowercase letters, digits and single hyphens, starting with a letter."
+      condition     = can(regex("^[a-z][a-z0-9-]{0,30}[a-z0-9]$", local.app_full_name)) && !strcontains(local.app_full_name, "--")
+      error_message = "Job name '${local.app_full_name}' must be 2 to 32 lowercase letters, digits and single hyphens, starting with a letter. Set name_override to a shorter name."
     }
     precondition {
       condition     = var.trigger.type != "schedule" || var.trigger.cron_expression != null

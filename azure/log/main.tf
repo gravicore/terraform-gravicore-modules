@@ -1,11 +1,16 @@
-locals {
-  module_name = "log"
+# ----------------------------------------------------------------------------------------------------------------------
+# CAF resource
+# ----------------------------------------------------------------------------------------------------------------------
+
+module "azure_region" {
+  source       = "../regions"
+  azure_region = var.az_region
 }
 
 resource "azurerm_log_analytics_workspace" "default" {
   count = var.create ? 1 : 0
 
-  name                            = coalesce(var.name, join(var.delimiter, compact([local.name_prefix, var.prefix, "log"])))
+  name                            = coalesce(var.name_override, join(var.delimiter, compact([local.name_prefix, var.prefix, var.name])))
   location                        = local.location
   resource_group_name             = var.resource_group_name
   sku                             = "PerGB2018"

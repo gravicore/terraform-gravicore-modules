@@ -1,7 +1,16 @@
+# ----------------------------------------------------------------------------------------------------------------------
+# CAF resource
+# ----------------------------------------------------------------------------------------------------------------------
+
+module "azure_region" {
+  source       = "../regions"
+  azure_region = var.az_region
+}
+
 locals {
-  module_name    = "st"
-  generated_name = substr(lower(replace(join("", compact([local.name_prefix, var.prefix, "st"])), "/[^a-zA-Z0-9]/", "")), 0, 24)
-  st_name        = coalesce(var.name, local.generated_name)
+  # Never truncated: cutting to 24 drops the prefix first and lets two accounts collide. Too long fails the precondition.
+  generated_name = lower(replace(join("", compact([local.name_prefix, var.prefix, var.name])), "/[^a-zA-Z0-9]/", ""))
+  st_name        = coalesce(var.name_override, local.generated_name)
 }
 
 resource "azurerm_storage_account" "default" {
@@ -55,7 +64,7 @@ resource "azurerm_storage_account" "default" {
   lifecycle {
     precondition {
       condition     = can(regex("^[a-z0-9]{3,24}$", local.st_name))
-      error_message = "Storage account name '${local.st_name}' must be 3 to 24 lowercase letters and digits."
+      error_message = "Storage account name '${local.st_name}' must be 3 to 24 lowercase letters and digits. Set name, or shorten prefix or the naming context."
     }
   }
 }

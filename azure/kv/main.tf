@@ -1,6 +1,14 @@
+# ----------------------------------------------------------------------------------------------------------------------
+# CAF resource
+# ----------------------------------------------------------------------------------------------------------------------
+
+module "azure_region" {
+  source       = "../regions"
+  azure_region = var.az_region
+}
+
 locals {
-  module_name = "kv"
-  kv_name     = coalesce(var.name, join(var.delimiter, compact([local.name_prefix, var.prefix, "kv"])))
+  kv_name = coalesce(var.name_override, join(var.delimiter, compact([local.name_prefix, var.prefix, var.name])))
 }
 
 data "azurerm_client_config" "current" {}

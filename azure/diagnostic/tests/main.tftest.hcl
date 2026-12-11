@@ -50,7 +50,7 @@ run "create_false_creates_nothing" {
   }
 
   assert {
-    condition     = length(azurerm_monitor_diagnostic_setting.default) == 0 && output.id == null
+    condition     = length(azurerm_monitor_diagnostic_setting.default) == 0 && output.diagnostic_setting_id == null
     error_message = "Nothing should be planned."
   }
 }

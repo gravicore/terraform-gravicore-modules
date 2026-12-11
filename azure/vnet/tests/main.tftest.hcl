@@ -11,7 +11,28 @@ variables {
     cae = {
       address_prefixes = ["10.10.0.0/23"]
       delegation       = { service = "Microsoft.App/environments" }
-      nsg              = {}
+      nsg = {
+        rules = [
+          {
+            name                    = "allow-https-from-vnet"
+            priority                = 100
+            direction               = "Inbound"
+            access                  = "Allow"
+            protocol                = "Tcp"
+            destination_port_ranges = ["443"]
+            source_address_prefixes = ["VirtualNetwork"]
+          },
+          {
+            name                    = "allow-from-two-ranges"
+            priority                = 110
+            direction               = "Inbound"
+            access                  = "Allow"
+            protocol                = "Tcp"
+            destination_port_ranges = ["80", "8080-8081"]
+            source_address_prefixes = ["10.1.0.0/16", "10.2.0.0/16"]
+          },
+        ]
+      }
     }
     psql = {
       address_prefixes  = ["10.10.2.0/28"]
@@ -60,4 +81,47 @@ run "subnets_nsg_nat" {
     condition     = length(module.diagnostic) == 1
     error_message = "Diagnostics expected."
   }
+}
+
+run "nsg_single_vs_plural_fields" {
+  command = plan
+
+  assert {
+    condition = anytrue([
+      for r in azurerm_network_security_group.default["cae"].security_rule :
+      r.name == "allow-https-from-vnet" && r.source_address_prefix == "VirtualNetwork" && r.destination_address_prefix == "*" && r.destination_port_range == "443" && try(length(r.source_address_prefixes), 0) == 0
+    ])
+    error_message = "A single service tag, the default '*' and a single port must use the singular fields."
+  }
+  assert {
+    condition = anytrue([
+      for r in azurerm_network_security_group.default["cae"].security_rule :
+      r.name == "allow-from-two-ranges" && try(length(r.source_address_prefixes), 0) == 2 && try(length(r.destination_port_ranges), 0) == 2 && r.source_address_prefix == null
+    ])
+    error_message = "Two or more values must use the plural fields."
+  }
+}
+
+run "rejects_tag_in_list" {
+  command = plan
+  variables {
+    subnets = {
+      app = {
+        address_prefixes = ["10.10.0.0/24"]
+        nsg = {
+          rules = [{
+            name                    = "bad"
+            priority                = 100
+            direction               = "Inbound"
+            access                  = "Allow"
+            protocol                = "Tcp"
+            destination_port_ranges = ["443"]
+            source_address_prefixes = ["VirtualNetwork", "10.1.0.0/16"]
+          }]
+        }
+      }
+    }
+    nat_gateway_subnet_keys = []
+  }
+  expect_failures = [var.subnets]
 }

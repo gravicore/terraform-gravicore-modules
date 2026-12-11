@@ -1,4 +1,4 @@
-output "id" {
+output "nat_gateway_id" {
   description = "NAT gateway ID. Pass to the vnet module's nat_gateway_id."
   value       = try(azurerm_nat_gateway.default[0].id, null)
 }
