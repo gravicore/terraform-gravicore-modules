@@ -7,7 +7,7 @@ These modules were rewritten for **azurerm 5.x** (tested on `5.16.0`) and **Terr
 | Module | What it creates |
 | --- | --- |
 | [rg](rg) | Resource groups with optional locks |
-| [log](log) | Log Analytics workspace |
+| [log](log) | Log Analytics workspace, optional Microsoft Sentinel onboarding (`sentinel_enabled`) |
 | [vnet](vnet) | One VNet with subnets (delegations, service endpoints, NSGs), NAT associations, local-side peerings |
 | [nat](nat) | NAT gateway with a static public IP (or your own) |
 | [pdns](pdns) | Private DNS zones, VNet links and A records |
@@ -37,7 +37,7 @@ provider "azurerm" {
 }
 ```
 
-azurerm 5.x registers no resource providers. Register these once per subscription with an admin identity (for example `resource_providers_to_register` in a bootstrap stack, or `az provider register`): `Microsoft.App`, `Microsoft.ContainerRegistry`, `Microsoft.DBforPostgreSQL`, `Microsoft.Insights`, `Microsoft.KeyVault`, `Microsoft.ManagedIdentity`, `Microsoft.Network`, `Microsoft.OperationalInsights`, `Microsoft.Storage`.
+azurerm 5.x registers no resource providers. Register these once per subscription with an admin identity (for example `resource_providers_to_register` in a bootstrap stack, or `az provider register`): `Microsoft.App`, `Microsoft.ContainerRegistry`, `Microsoft.DBforPostgreSQL`, `Microsoft.Insights`, `Microsoft.KeyVault`, `Microsoft.ManagedIdentity`, `Microsoft.Network`, `Microsoft.OperationalInsights`, `Microsoft.Storage`. Setting `sentinel_enabled` on `log` also needs `Microsoft.SecurityInsights`.
 
 Control plane only: storage accounts, containers and lifecycle rules are created through ARM, and no module writes Key Vault secrets, so these modules plan and apply from a runner outside the VNet. Pushing images to a private registry or writing secret values still needs network access to those services.
 
@@ -69,4 +69,4 @@ For anything you can't map cleanly, a rebuild is often simpler.
 
 ### Not migrated
 
-`acme`, `afd`, `agw`, `appi`, `consumption`, `pip`, `policy`, `psqldb`, `sentinel`, `sql`, `sqldb`, `sshkey`, `vm` and `waf` are unchanged: they target azurerm 3.x and still pin nested modules to old tags. Keep them on the tag you use today.
+`acme`, `afd`, `agw`, `appi`, `consumption`, `pip`, `policy`, `psqldb`, `sentinel`, `sql`, `sqldb`, `sshkey`, `vm` and `waf` are unchanged: they target azurerm 3.x and still pin nested modules to old tags. Keep them on the tag you use today. For Sentinel onboarding on azurerm 5.x, use `sentinel_enabled` on `log`; the `sentinel` module only manages analytics rules.

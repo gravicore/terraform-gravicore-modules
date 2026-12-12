@@ -18,6 +18,35 @@ run "secure_defaults" {
     condition     = azurerm_log_analytics_workspace.default[0].local_authentication_enabled == false
     error_message = "Local auth should be off by default."
   }
+  assert {
+    condition     = length(azurerm_sentinel_log_analytics_workspace_onboarding.default) == 0
+    error_message = "Sentinel should be off by default."
+  }
+}
+
+run "sentinel_enabled" {
+  command = plan
+  variables {
+    sentinel_enabled = true
+  }
+
+  assert {
+    condition     = length(azurerm_sentinel_log_analytics_workspace_onboarding.default) == 1
+    error_message = "Sentinel onboarding should be created when enabled."
+  }
+}
+
+run "sentinel_respects_create" {
+  command = plan
+  variables {
+    create           = false
+    sentinel_enabled = true
+  }
+
+  assert {
+    condition     = length(azurerm_sentinel_log_analytics_workspace_onboarding.default) == 0
+    error_message = "Nothing should be created when create is false."
+  }
 }
 
 run "retention_bounds" {
