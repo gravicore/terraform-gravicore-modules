@@ -16,7 +16,9 @@ locals {
         vnet_key             = vk
         virtual_network_id   = vnet_id
         registration_enabled = z.registration_enabled
-        resolution_policy    = z.resolution_policy
+        # Azure accepts resolution_policy only on private link zones (`privatelink.*`) and rejects it, even as
+        # `Default`, on any other zone (for example a Postgres or Container Apps zone).
+        resolution_policy = startswith(z.name, "privatelink.") ? z.resolution_policy : null
       }
     }
   ]...)

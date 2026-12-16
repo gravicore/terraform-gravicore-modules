@@ -161,12 +161,17 @@ variable "zones" {
   description = <<EOT
 Private DNS zones keyed by a stable key (for example `blob`, `vault`).
 - `virtual_network_ids`: VNets to link, keyed by a stable short name so adding a VNet never re-creates other links.
-- `resolution_policy`: `Default` or `NxDomainRedirect` (fall back to public DNS for names missing from a privatelink zone).
+- `resolution_policy`: `Default` or `NxDomainRedirect` (fall back to public DNS for names missing from a privatelink zone). Private link zones (`privatelink.*`) only: Azure rejects the property on other zones, so it is not sent for them.
 - `a_records`: records keyed by a stable key, for endpoints without a DNS zone group (for example alias-based private endpoints) or an internal ingress IP.
 EOT
 
   validation {
     condition     = alltrue([for z in values(var.zones) : contains(["Default", "NxDomainRedirect"], z.resolution_policy)])
     error_message = "resolution_policy must be Default or NxDomainRedirect."
+  }
+
+  validation {
+    condition     = alltrue([for z in values(var.zones) : z.resolution_policy == "Default" || startswith(z.name, "privatelink.")])
+    error_message = "resolution_policy NxDomainRedirect applies only to private link zones (names starting with privatelink.)."
   }
 }
