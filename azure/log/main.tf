@@ -31,3 +31,13 @@ resource "azurerm_role_assignment" "default" {
   principal_id         = each.value.principal_id
   principal_type       = each.value.principal_type
 }
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Microsoft Sentinel
+# ----------------------------------------------------------------------------------------------------------------------
+
+resource "azurerm_sentinel_log_analytics_workspace_onboarding" "default" {
+  count = var.create && var.sentinel_enabled ? 1 : 0
+
+  workspace_id = azurerm_log_analytics_workspace.default[0].id
+}

@@ -201,3 +201,9 @@ variable "role_assignments" {
   nullable    = false
   description = "Role assignments on the workspace keyed by a stable key (for example `ops-readers = { principal_id = ..., role_definition_name = \"Log Analytics Reader\" }`)."
 }
+
+variable "sentinel_enabled" {
+  type        = bool
+  default     = false
+  description = "Onboard the workspace to Microsoft Sentinel. Sentinel bills per GB ingested on top of Log Analytics. Offboarding (setting this back to false) disables Sentinel on the workspace and deletes its Sentinel content such as analytics rules and incidents."
+}
